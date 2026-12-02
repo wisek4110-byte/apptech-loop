@@ -130,7 +130,10 @@ public class Store {
     }
 
     // ---------- 추천 템플릿 ----------
-    static final int TPL_VERSION = 3;
+    static final int TPL_VERSION = 4;
+    public static final String MANBO_TIME = "21:00";
+    static final String MANBO_HANA = "만보기 · 걷고머니쌓기 받기";
+    static final String MANBO_KAKAO = "만보기 받기";
 
     static Mission tpl(String key, String title, int type, int n, String times, String steps, int nag, boolean main) {
         Mission m = new Mission();
@@ -145,7 +148,13 @@ public class Store {
         m.nag = nag;
         m.main = main;
         m.tpl = true;
-        m.lastDone = 0; // 오늘 회차부터 바로 체크할 수 있게 (이미 한 건 '다 했어요'로 넘기기)
+        // 오늘 0시부터 셈: 오늘 이미 지난 회차는 할 일로 뜨고, 어제 회차나 아직 안 온 시각은 안 뜸
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        m.lastDone = cal.getTimeInMillis();
         return m;
     }
 
@@ -186,17 +195,20 @@ public class Store {
                 // 하나머니 (메인)
                 tpl("하나머니", "정각 미션", Mission.EVERY, 60, "", HOURLY, 20, true),
                 tpl("하나머니", "1시간마다", Mission.AFTER, 60, "", "보석모으기\n머니다트", 0, false),
-                tpl("하나머니", "오늘 할 일", Mission.TIMES, 0, "07:00", "출석체크\n걷고머니쌓기\n행운상자", 60, false),
+                tpl("하나머니", "오늘 할 일", Mission.TIMES, 0, "07:00", "출석체크\n행운상자", 60, false),
                 // 카카오페이
                 tpl("카카오페이", "습관 기록", Mission.TIMES, 0, "08:00, 12:00, 18:00", "", 30, false),
                 tpl("카카오페이", "출석체크 · 쿠팡 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00",
                         "출석체크\n쿠팡 보는 버튼 누르기", 30, false),
-                tpl("카카오페이", "하루 한 번", Mission.TIMES, 0, "12:00", "쬬르디뽑기\n만보기", 60, false),
+                tpl("카카오페이", "하루 한 번", Mission.TIMES, 0, "12:00", "쬬르디뽑기", 60, false),
                 // 네이버페이
                 tpl("네이버페이", "오늘 할 일", Mission.TIMES, 0, "09:00", "출석체크\n오늘운세\n성장미션", 60, false),
                 // 영끌
                 tpl("영끌", "출석·냉장고 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00", "출석체크\n냉장고 열기", 30, false),
                 tpl("영끌", "냉장고 선물", Mission.AFTER, 60, "", "", 0, false),
+                // 만보기: 걸음은 하루 종일 쌓이니 저녁에 한 번에 받기
+                tpl("하나머니", MANBO_HANA, Mission.TIMES, 0, MANBO_TIME, "", 30, false),
+                tpl("카카오페이", MANBO_KAKAO, Mission.TIMES, 0, MANBO_TIME, "", 30, false),
                 tpl("영끌", "오늘 안에", Mission.TIMES, 0, "09:00", "영끌복권 ×3\n광고보고 포인트받기 ×7", 180, false),
         };
     }
@@ -208,10 +220,16 @@ public class Store {
 
     /** onlyApp 이 있으면 그 앱의 추천 미션만 추가한다. */
     public static int addTemplates(Context c, List<Mission> list, String onlyApp) {
+        return addTemplates(c, list, onlyApp, null);
+    }
+
+    /** onlyTitles 가 있으면 그 이름의 추천 미션만 추가한다. */
+    public static int addTemplates(Context c, List<Mission> list, String onlyApp, java.util.Set<String> onlyTitles) {
         PackageManager pm = c.getPackageManager();
         int added = 0;
         for (Mission m : templates()) {
             if (onlyApp != null && !onlyApp.equals(m.appLabel)) continue;
+            if (onlyTitles != null && !onlyTitles.contains(m.title)) continue;
             String pkg = findPkg(c, m.appLabel);
             if (pkg == null) continue;
             boolean dup = false;
@@ -247,16 +265,35 @@ public class Store {
             list = keep;
             addTemplates(c, list);
         } else {
-            // 2 → 3: 영끌 추천 미션만 새 구성으로 (출석·냉장고 오전/오후, 냉장고 선물 1시간, 오늘 안에 복권·광고)
-            String yk = findPkg(c, "영끌");
-            List<Mission> keep = new ArrayList<>();
-            for (Mission m : list) {
-                boolean oldYk = m.tpl && yk != null && yk.equals(m.pkg)
-                        && ("출석체크".equals(m.title) || "냉장고 열기".equals(m.title));
-                if (!oldYk) keep.add(m);
+            if (ver < 3) {
+                // 2 → 3: 영끌 추천 미션만 새 구성으로 (출석·냉장고 오전/오후, 냉장고 선물 1시간, 오늘 안에 복권·광고)
+                String yk = findPkg(c, "영끌");
+                List<Mission> keep = new ArrayList<>();
+                for (Mission m : list) {
+                    boolean oldYk = m.tpl && yk != null && yk.equals(m.pkg)
+                            && ("출석체크".equals(m.title) || "냉장고 열기".equals(m.title));
+                    if (!oldYk) keep.add(m);
+                }
+                list = keep;
+                addTemplates(c, list, "영끌");
             }
-            list = keep;
-            addTemplates(c, list, "영끌");
+            if (ver < 4) {
+                // 3 → 4: 만보기를 아침/낮 체크 항목에서 빼고, 저녁에 한 번 받는 미션으로 따로 (직접 고친 미션은 그대로)
+                for (Mission m : list) {
+                    if (!m.tpl) continue;
+                    if ("오늘 할 일".equals(m.title) && "출석체크\n걷고머니쌓기\n행운상자".equals(m.steps)) {
+                        m.steps = "출석체크\n행운상자";
+                        m.stepsDone = "";
+                        m.stepsKey = 0;
+                    }
+                    if ("하루 한 번".equals(m.title) && "쬬르디뽑기\n만보기".equals(m.steps)) {
+                        m.steps = "쬬르디뽑기";
+                        m.stepsDone = "";
+                        m.stepsKey = 0;
+                    }
+                }
+                addTemplates(c, list, null, new java.util.HashSet<>(java.util.Arrays.asList(MANBO_HANA, MANBO_KAKAO)));
+            }
         }
         save(c, list);
         prefs(c).edit().putInt("tplVersion", TPL_VERSION).putBoolean("init", true).apply();

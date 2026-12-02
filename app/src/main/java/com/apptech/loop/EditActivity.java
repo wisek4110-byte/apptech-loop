@@ -81,6 +81,18 @@ public class EditActivity extends Activity {
 
         root.addView(Ui.text(c, isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
 
+        if (isNew) {
+            Button manbo = Ui.button(c, "만보기 미션으로 채우기 (저녁 " + Store.MANBO_TIME + " 한 번, 안 받으면 30분마다)", false);
+            manbo.setOnClickListener(v -> {
+                if (title.getText().toString().trim().isEmpty()) title.setText("만보기 받기");
+                kind.check(100 + Mission.TIMES);
+                times.setText(Store.MANBO_TIME);
+                nag.setText("30");
+                Toast.makeText(c, "돈이돼지처럼 중간 미션이 있으면 아래 체크리스트에 적어 두세요", Toast.LENGTH_LONG).show();
+            });
+            root.addView(manbo, Ui.lp(c, -1, -2, 12));
+        }
+
         root.addView(label("열 앱"));
         appBtn = Ui.button(c, m.pkg.isEmpty() ? "앱 고르기…" : m.appLabel, false);
         appBtn.setOnClickListener(v -> Ui.pickApp(c, this::setApp));
