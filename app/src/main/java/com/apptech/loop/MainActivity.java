@@ -18,7 +18,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -99,105 +98,34 @@ public class MainActivity extends Activity {
         root.addView(Ui.text(c, next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음", 14, false, Ui.mute(c)),
                 Ui.lp(c, -1, -2, 4));
 
-        // ---- 지금 할 일 ----
-        LinearLayout now1 = Ui.cardBox(c, q.isEmpty() ? Ui.card(c) : Ui.goldBg(c));
-        root.addView(now1, Ui.lp(c, -1, -2, 18));
+        // ---- 지금 할 일: 미션 하나당 카드 한 장 (루프 순서대로) ----
+        Cards.Actions act = new Cards.Actions() {
+            public void open(Mission m) { Scheduler.open(c, m, true); }
+            public void done(Mission m) { Scheduler.markDone(c, m.id); render(); }
+            public void changed() { render(); }
+        };
         if (q.isEmpty()) {
-            now1.addView(Ui.text(c, "지금은 열 앱이 없어요", 18, true, Ui.ink(c)));
+            LinearLayout none = Ui.cardBox(c, Ui.card(c));
+            none.addView(Ui.text(c, "지금은 할 일이 없어요", 18, true, Ui.ink(c)));
             if (main != null) {
                 Button bm = Ui.button(c, "메인 앱 열기 · " + main.appLabel, true);
                 bm.setOnClickListener(v -> Scheduler.open(c, main, main.isDue(System.currentTimeMillis())));
-                now1.addView(bm, Ui.lp(c, -1, -2, 12));
+                none.addView(bm, Ui.lp(c, -1, -2, 12));
             }
+            root.addView(none, Ui.lp(c, -1, -2, 18));
         } else {
-            now1.addView(Ui.text(c, "지금 열 앱 " + q.size() + "개", 15, true, Ui.ink(c)));
-            final Mission first = q.get(0);
-            Button go = Ui.gold(c, "▶  " + first.name());
-            go.setOnClickListener(v -> Scheduler.open(c, first, true));
-            now1.addView(go, Ui.lp(c, -1, -2, 10));
-            LinearLayout r = Ui.row(c);
-            Button skip = Ui.button(c, first.stepList().isEmpty() ? "건너뛰기" : "다 했어요", false);
-            skip.setOnClickListener(v -> { Scheduler.markDone(c, first.id); render(); });
-            r.addView(skip, Ui.weight(c, 0));
-            if (main != null && !main.id.equals(first.id)) {
-                Button bm = Ui.button(c, "메인: " + main.appLabel, false);
-                bm.setOnClickListener(v -> Scheduler.open(c, main, main.isDue(System.currentTimeMillis())));
-                r.addView(bm, Ui.weight(c, 8));
+            root.addView(Ui.text(c, "지금 할 일 " + q.size() + "개 · 위에서부터 차례로", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 20));
+            for (int i = 0; i < q.size(); i++) {
+                Mission m = q.get(i);
+                root.addView(Cards.build(c, m, now, i == 0, i == 0 ? Ui.goldBg(c) : Ui.card(c), act), Ui.lp(c, -1, -2, i == 0 ? 8 : 10));
             }
-            now1.addView(r, Ui.lp(c, -1, -2, 8));
-            for (int i = 1; i < q.size(); i++) {
-                final Mission m = q.get(i);
-                LinearLayout rr = Ui.row(c);
-                rr.addView(Ui.iconView(c, m.pkg, 28));
-                rr.addView(Ui.text(c, m.name(), 15, false, Ui.ink(c)), Ui.weight(c, 10));
-                Button o = Ui.button(c, "열기", false);
-                o.setOnClickListener(v -> Scheduler.open(c, m, true));
-                rr.addView(o);
-                now1.addView(rr, Ui.lp(c, -1, -2, 8));
+            if (main != null && !q.contains(main)) {
+                Button bm = Ui.button(c, "메인으로 돌아가기 · " + main.appLabel, false);
+                bm.setOnClickListener(v -> Scheduler.open(c, main, false));
+                root.addView(bm, Ui.lp(c, -1, -2, 10));
             }
-            now1.addView(Ui.text(c, "체크리스트가 없는 미션은 열면 완료, 있는 미션은 아래 목록을 다 체크해야 완료예요. 알림을 누르면 아직 안 연 앱부터 열려요.", 13, false, Ui.mute(c)),
-                    Ui.lp(c, -1, -2, 10));
-        }
-
-        // ---- 지금 체크할 목록 (할 차례인 미션의 체크리스트) ----
-        for (final Mission m : q) {
-            List<String> st = m.stepList();
-            if (st.isEmpty()) continue;
-            int left = m.stepsLeft(now);
-            LinearLayout box = Ui.cardBox(c, Ui.card(c));
-            LinearLayout hr = Ui.row(c);
-            hr.addView(Ui.iconView(c, m.pkg, 32));
-            hr.addView(Ui.text(c, m.name(), 17, true, Ui.ink(c)), Ui.weight(c, 10));
-            hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 15, true, Ui.ink(c)));
-            box.addView(hr);
-            for (int i = 0; i < st.size(); i++) {
-                final int idx = i;
-                final int target = m.stepTarget(i);
-                if (target > 1) {
-                    // 여러 번 하는 항목: 누를 때마다 1씩 (영끌복권 3번 등)
-                    final int cnt = m.stepCount(i, now);
-                    LinearLayout cr = Ui.row(c);
-                    cr.setMinimumHeight(Ui.dp(c, 48));
-                    boolean full = cnt >= target;
-                    cr.addView(Ui.text(c, (full ? "✓ " : "") + m.stepLabel(i), 16, false, full ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 6));
-                    Button minus = Ui.button(c, "−", false);
-                    minus.setPadding(0, 0, 0, 0);
-                    minus.setOnClickListener(v -> changeCount(m.id, idx, -1));
-                    cr.addView(minus, new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
-                    Button plus = full ? Ui.button(c, cnt + "/" + target, false) : Ui.gold(c, "+1  " + cnt + "/" + target);
-                    plus.setMinHeight(Ui.dp(c, 44));
-                    plus.setTextSize(15);
-                    plus.setOnClickListener(v -> changeCount(m.id, idx, 1));
-                    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(Ui.dp(c, 104), Ui.dp(c, 44));
-                    pp.leftMargin = Ui.dp(c, 6);
-                    cr.addView(plus, pp);
-                    box.addView(cr, Ui.lp(c, -1, -2, i == 0 ? 8 : 4));
-                    continue;
-                }
-                CheckBox cb = new CheckBox(c);
-                cb.setText(m.stepLabel(i));
-                cb.setTextSize(16);
-                cb.setTextColor(Ui.ink(c));
-                cb.setMinHeight(Ui.dp(c, 44));
-                cb.setChecked(m.stepDone(i, now));
-                cb.setOnCheckedChangeListener((v, on) -> {
-                    List<Mission> l2 = Store.load(c);
-                    Mission x = Store.find(l2, m.id);
-                    if (x != null) { x.setStep(idx, on, System.currentTimeMillis()); Store.save(c, l2); }
-                    Scheduler.refresh(c, false);
-                    render();
-                });
-                box.addView(cb, Ui.lp(c, -1, -2, i == 0 ? 8 : 0));
-            }
-            LinearLayout br = Ui.row(c);
-            Button o = Ui.button(c, m.appLabel + " 열기", true);
-            o.setOnClickListener(v -> Scheduler.open(c, m, true));
-            br.addView(o, Ui.weight(c, 0));
-            Button all = Ui.button(c, "다 했어요", false);
-            all.setOnClickListener(v -> { Scheduler.markDone(c, m.id); render(); });
-            br.addView(all, Ui.weight(c, 8));
-            box.addView(br, Ui.lp(c, -1, -2, 8));
-            root.addView(box, Ui.lp(c, -1, -2, 14));
+            root.addView(Ui.text(c, "체크 항목이 없는 미션은 열면 끝, 있는 미션은 다 체크해야 끝나요. 끝낸 항목은 '✓ 끝'으로 접혀요.", 13, false, Ui.mute(c)),
+                    Ui.lp(c, -1, -2, 8));
         }
 
         // ---- 다가오는 일정 ----
@@ -206,7 +134,7 @@ public class MainActivity extends Activity {
             Mission m = list.get(i);
             if (!m.enabled || m.pkg.isEmpty() || (m.type == Mission.AFTER && m.isDue(now))) continue;
             long t = now;
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < 1; k++) {
                 t = m.nextAfter(t);
                 if (t <= 0 || m.type == Mission.AFTER) { if (t > 0) up.add(new long[]{t, i}); break; }
                 up.add(new long[]{t, i});
@@ -214,7 +142,7 @@ public class MainActivity extends Activity {
         }
         Collections.sort(up, (a, bb) -> Long.compare(a[0], bb[0]));
         if (!up.isEmpty()) {
-            root.addView(Ui.text(c, "다가오는 시간", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 26));
+            root.addView(Ui.text(c, "다음 알림 (미션별 다음 한 번)", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 26));
             LinearLayout box = Ui.cardBox(c, Ui.card(c));
             for (int i = 0; i < Math.min(8, up.size()); i++) {
                 Mission m = list.get((int) up.get(i)[1]);
@@ -315,7 +243,7 @@ public class MainActivity extends Activity {
 
         LinearLayout ar = Ui.row(c);
         LinearLayout at = Ui.col(c);
-        at.addView(Ui.text(c, "시각이 되면 알림 없이 바로 열기", 15, true, Ui.ink(c)));
+        at.addView(Ui.text(c, "시각이 되면 팝업을 바로 띄우기", 15, true, Ui.ink(c)));
         at.addView(Ui.text(c, "화면이 켜져 있을 때만. '다른 앱 위에 표시' 권한이 필요하고, 기종에 따라 알림으로만 올 수 있어요.", 13, false, Ui.mute(c)));
         ar.addView(at, Ui.weight(c, 0));
         Switch auto = new Switch(c);
@@ -328,6 +256,17 @@ public class MainActivity extends Activity {
         });
         ar.addView(auto);
         set.addView(ar, Ui.lp(c, -1, -2, 14));
+
+        LinearLayout pr = Ui.row(c);
+        LinearLayout pt = Ui.col(c);
+        pt.addView(Ui.text(c, "알림 누르면 팝업으로 먼저 보여 주기", 15, true, Ui.ink(c)));
+        pt.addView(Ui.text(c, "반투명 팝업에 이번에 할 것과 남은 항목을 띄우고, '열기'를 누르면 그 앱으로 가요. 끄면 바로 그 앱이 열려요.", 13, false, Ui.mute(c)));
+        pr.addView(pt, Ui.weight(c, 0));
+        Switch pop = new Switch(c);
+        pop.setChecked(Store.getFlag(c, "popup", true));
+        pop.setOnCheckedChangeListener((v, on) -> Store.setFlag(c, "popup", on));
+        pr.addView(pop);
+        set.addView(pr, Ui.lp(c, -1, -2, 14));
 
         LinearLayout orr = Ui.row(c);
         LinearLayout ot = Ui.col(c);
@@ -348,17 +287,6 @@ public class MainActivity extends Activity {
                 13, false, Ui.mute(c));
         foot.setGravity(Gravity.START);
         root.addView(foot, Ui.lp(c, -1, -2, 18));
-    }
-
-    private void changeCount(String id, int idx, int delta) {
-        List<Mission> l2 = Store.load(this);
-        Mission x = Store.find(l2, id);
-        if (x == null) return;
-        long t = System.currentTimeMillis();
-        x.setCount(idx, x.stepCount(idx, t) + delta, t);
-        Store.save(this, l2);
-        Scheduler.refresh(this, false);
-        render();
     }
 
     private void setting(LinearLayout parent, String label, boolean ok, Runnable fix) {

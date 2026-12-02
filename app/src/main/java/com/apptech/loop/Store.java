@@ -50,6 +50,8 @@ public class Store {
                 m.nag = o.optInt("nag");
                 m.lastOpen = o.optLong("lastOpen");
                 m.tpl = o.optBoolean("tpl");
+                m.dailyDone = o.optString("dailyDone");
+                m.dailyKey = o.optInt("dailyKey");
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -67,7 +69,8 @@ public class Store {
                         .put("after", m.after).put("start", m.start).put("end", m.end).put("link", m.link)
                         .put("main", m.main).put("enabled", m.enabled).put("lastDone", m.lastDone)
                         .put("steps", m.steps).put("stepsDone", m.stepsDone).put("stepsKey", m.stepsKey)
-                        .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl);
+                        .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl)
+                        .put("dailyDone", m.dailyDone).put("dailyKey", m.dailyKey);
                 a.put(o);
             }
         } catch (Exception ignored) {

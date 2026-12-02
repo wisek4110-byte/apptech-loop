@@ -2,41 +2,121 @@ package com.apptech.loop;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Toast;
 
 import java.util.List;
 
-/** 화면 없이 지나가는 중계 화면: 알림을 누르면 여기서 대상 앱을 바로 연다. */
+/**
+ * 알림을 눌렀을 때 거치는 화면.
+ * 팝업이 켜져 있으면(기본) 반투명 팝업으로 '이번에 할 것'을 한 번 더 보여 주고, 열기를 누르면 그 앱으로 간다.
+ * 꺼져 있으면 화면 없이 바로 그 앱을 연다.
+ */
 public class LaunchActivity extends Activity {
+    private FrameLayout dim;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Intent in = getIntent();
         String act = in.getAction() == null ? Scheduler.ACT_NEXT : in.getAction();
         List<Mission> list = Store.load(this);
-        Mission target = null;
-        boolean mark = true;
-        if (Scheduler.ACT_ONE.equals(act)) {
-            target = Store.find(list, in.getStringExtra(Scheduler.EXTRA_ID));
-        } else if (Scheduler.ACT_MAIN.equals(act)) {
-            target = Store.mainMission(list);
-            mark = target != null && target.isDue(System.currentTimeMillis());
-        } else {
-            List<Mission> q = Store.queue(this, list, System.currentTimeMillis());
-            if (!q.isEmpty()) target = q.get(0);
-            else {
-                target = Store.mainMission(list); // 할 일이 없으면 메인 앱으로 복귀
-                mark = false;
-            }
+
+        if (Scheduler.ACT_MAIN.equals(act)) {
+            Mission main = Store.mainMission(list);
+            go(main, main != null && main.isDue(System.currentTimeMillis()));
+            return;
         }
+        if (Scheduler.ACT_ONE.equals(act)) {
+            go(Store.find(list, in.getStringExtra(Scheduler.EXTRA_ID)), true);
+            return;
+        }
+        if (!Store.getFlag(this, "popup", true)) {
+            List<Mission> q = Store.queue(this, list, System.currentTimeMillis());
+            if (!q.isEmpty()) go(q.get(0), true);
+            else go(Store.mainMission(list), false); // 할 일이 없으면 메인 앱으로 복귀
+            return;
+        }
+
+        dim = new FrameLayout(this);
+        dim.setBackgroundColor(0x99000000);
+        dim.setOnClickListener(v -> close());
+        setContentView(dim);
+        render();
+    }
+
+    private void go(Mission target, boolean mark) {
         if (target == null) {
             startActivity(new Intent(this, MainActivity.class));
         } else if (!Scheduler.open(this, target, mark)) {
             Toast.makeText(this, target.name() + " 을(를) 열 수 없어요. 앱이 지워졌는지 확인하세요.", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, MainActivity.class));
         }
+        close();
+    }
+
+    private void close() {
         finish();
         overridePendingTransition(0, 0);
+    }
+
+    private int glass(int color) {
+        return (color & 0x00FFFFFF) | 0xF0000000; // 살짝 비치는 카드
+    }
+
+    /** 팝업 내용: 지금 차례 미션 카드 한 장 + 남은 개수. */
+    private void render() {
+        dim.removeAllViews();
+        final List<Mission> list = Store.load(this);
+        long now = System.currentTimeMillis();
+        List<Mission> q = Store.queue(this, list, now);
+        final Mission main = Store.mainMission(list);
+
+        LinearLayout col = Ui.col(this);
+        col.setClickable(true); // 카드 안을 눌러도 닫히지 않게
+        int p = Ui.dp(this, 16);
+
+        if (q.isEmpty()) {
+            LinearLayout box = Ui.cardBox(this, glass(Ui.card(this)));
+            box.addView(Ui.text(this, "지금 할 일은 다 끝났어요", 18, true, Ui.ink(this)));
+            if (main != null) {
+                Button bm = Ui.gold(this, "▶  메인으로 · " + main.appLabel);
+                bm.setOnClickListener(v -> go(main, false));
+                box.addView(bm, Ui.lp(this, -1, -2, 12));
+            }
+            Button close = Ui.button(this, "닫기", false);
+            close.setOnClickListener(v -> close());
+            box.addView(close, Ui.lp(this, -1, -2, 8));
+            col.addView(box);
+        } else {
+            col.addView(Ui.text(this, q.size() == 1 ? "이번에 할 것" : "이번에 할 것 · 뒤에 " + (q.size() - 1) + "개 더",
+                    15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
+            Mission first = q.get(0);
+            col.addView(Cards.build(this, first, now, true, glass(Ui.goldBg(this)), new Cards.Actions() {
+                public void open(Mission m) { go(m, true); }
+                public void done(Mission m) { Scheduler.markDone(LaunchActivity.this, m.id); render(); }
+                public void changed() { render(); }
+            }), Ui.lp(this, -1, -2, 8));
+            Button later = Ui.button(this, "나중에", false);
+            later.setBackground(Ui.round(this, 0x33FFFFFF, 0, 12));
+            later.setTextColor(Color.WHITE);
+            later.setOnClickListener(v -> close());
+            col.addView(later, Ui.lp(this, -1, -2, 10));
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(false);
+        sv.addView(col);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        lp.setMargins(p, Ui.dp(this, 40), p, Ui.dp(this, 40));
+        dim.addView(sv, lp);
     }
 }

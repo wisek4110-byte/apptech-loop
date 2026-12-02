@@ -128,16 +128,16 @@ public class Scheduler {
         long now = System.currentTimeMillis();
         for (int i = 0; i < q.size(); i++) {
             Mission m = q.get(i);
-            int left = m.stepList().isEmpty() ? 0 : m.stepsLeft(now);
             all.append(i == 0 ? "▶ " : "· ").append(m.name());
-            if (left > 0) all.append("  (체크 ").append(left).append("개 남음)");
+            List<String> rest = m.remaining(now);
+            if (!rest.isEmpty()) all.append(" — 남은 것: ").append(String.join(", ", rest));
             all.append('\n');
         }
 
         Notification.Builder b = new Notification.Builder(c, CH)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("지금 열 앱 " + q.size() + "개 — 누르면 바로 이동")
-                .setContentText("다음: " + first.name())
+                .setContentTitle("지금 할 일 " + q.size() + "개 — 누르면 이번에 할 것 보기")
+                .setContentText("다음: " + first.name() + (first.remaining(now).isEmpty() ? "" : " — " + String.join(", ", first.remaining(now))))
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString().trim()))
                 .setContentIntent(launchPi(c, ACT_NEXT, null, 10))
                 .setOnlyAlertOnce(!alert)

@@ -55,56 +55,86 @@ public class Mission {
         return out;
     }
 
-    // 항목 끝에 "×3", " x3", "3번", "3회"가 붙으면 3번 세는 항목
+    // 항목 끝에 "×3", " x3", "3번", "3회"가 붙으면 3번 세는 항목.
+    // 끝에 " [하루1번]"이 붙으면 회차가 바뀌어도 그날 한 번 하면 끝인 항목 (출석 등).
     private static final Pattern CNT = Pattern.compile("^(.*?)(?:\\s+[xX]|\\s*[×*])\\s*(\\d+)\\s*$|^(.*?)\\s*(\\d+)\\s*(?:번|회)\\s*$");
+    public static final String DAILY = "[하루1번]";
 
-    /** 한 줄을 {이름, 횟수}로 나눈다. */
+    /** 한 줄을 {이름, 횟수, 하루1번}으로 나눈다. */
     public static Object[] splitStep(String line) {
-        Matcher m = CNT.matcher(line.trim());
+        String l = line.trim();
+        boolean daily = false;
+        if (l.endsWith(DAILY)) {
+            daily = true;
+            l = l.substring(0, l.length() - DAILY.length()).trim();
+        }
+        Matcher m = CNT.matcher(l);
         if (m.matches()) {
             String label = m.group(1) != null ? m.group(1) : m.group(3);
             String n = m.group(2) != null ? m.group(2) : m.group(4);
             try {
                 int t = Integer.parseInt(n);
-                if (!label.trim().isEmpty() && t >= 1 && t <= 99) return new Object[]{label.trim(), t};
+                if (!label.trim().isEmpty() && t >= 1 && t <= 99) return new Object[]{label.trim(), t, daily};
             } catch (Exception ignored) { }
         }
-        return new Object[]{line.trim(), 1};
+        return new Object[]{l, 1, daily};
     }
 
-    public static String joinStep(String label, int target) {
-        return target > 1 ? label.trim() + " ×" + target : label.trim();
+    public static String joinStep(String label, int target, boolean daily) {
+        String s = target > 1 ? label.trim() + " ×" + target : label.trim();
+        return daily ? s + " " + DAILY : s;
     }
 
     public String stepLabel(int i) { return (String) splitStep(stepList().get(i))[0]; }
 
     public int stepTarget(int i) { return (Integer) splitStep(stepList().get(i))[1]; }
 
-    /** 이번 회차의 항목별 횟수. 저장 형식 "0,2:1,3" ("i"만 있으면 다 한 것). */
-    private Map<Integer, Integer> counts(long now) {
-        Map<Integer, Integer> out = new HashMap<>();
-        if (stepsKey != stepCycle(now) || stepsDone == null) return out;
-        List<String> st = stepList();
-        for (String x : stepsDone.split(",")) {
+    public boolean stepDaily(int i) { return (Boolean) splitStep(stepList().get(i))[2]; }
+
+    public String dailyDone = "";   // 하루1번 항목의 횟수 "i:n"
+    public int dailyKey = 0;        // 그 날짜 yyyymmdd
+
+    public static int day(long t) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(t);
+        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
+    }
+
+    private static void parseInto(Map<Integer, Integer> out, String src, List<String> st, boolean wantDaily) {
+        if (src == null || src.isEmpty()) return;
+        for (String x : src.split(",")) {
             try {
                 String[] p = x.trim().split(":");
                 int i = Integer.parseInt(p[0]);
                 if (i < 0 || i >= st.size()) continue;
-                int t = (Integer) splitStep(st.get(i))[1];
+                Object[] sp = splitStep(st.get(i));
+                if ((Boolean) sp[2] != wantDaily) continue;
+                int t = (Integer) sp[1];
                 out.put(i, p.length > 1 ? Math.min(t, Integer.parseInt(p[1])) : t);
             } catch (Exception ignored) { }
         }
+    }
+
+    /** 이번 회차(하루1번 항목은 오늘)의 항목별 횟수. */
+    private Map<Integer, Integer> counts(long now) {
+        Map<Integer, Integer> out = new HashMap<>();
+        List<String> st = stepList();
+        if (stepsKey == stepCycle(now)) parseInto(out, stepsDone, st, false);
+        if (dailyKey == day(now)) parseInto(out, dailyDone, st, true);
         return out;
     }
 
     private void putCounts(Map<Integer, Integer> m, long now) {
-        StringBuilder b = new StringBuilder();
+        StringBuilder cyc = new StringBuilder(), dly = new StringBuilder();
         for (Map.Entry<Integer, Integer> e : m.entrySet()) {
-            if (e.getValue() <= 0) continue;
+            if (e.getValue() <= 0 || e.getKey() >= stepList().size()) continue;
+            StringBuilder b = stepDaily(e.getKey()) ? dly : cyc;
             b.append(b.length() == 0 ? "" : ",").append(e.getKey()).append(':').append(e.getValue());
         }
-        stepsDone = b.toString();
+        stepsDone = cyc.toString();
         stepsKey = stepCycle(now);
+        dailyDone = dly.toString();
+        dailyKey = day(now);
     }
 
     public int stepCount(int i, long now) {
@@ -133,6 +163,16 @@ public class Mission {
             putCounts(m, now);
         }
         lastDone = now;
+    }
+
+    /** 아직 안 한 항목 이름들. */
+    public List<String> remaining(long now) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < stepList().size(); i++) if (!stepDone(i, now)) {
+            int t = stepTarget(i);
+            out.add(stepLabel(i) + (t > 1 ? " " + stepCount(i, now) + "/" + t : ""));
+        }
+        return out;
     }
 
     public int stepsLeft(long now) {

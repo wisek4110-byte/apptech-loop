@@ -154,15 +154,15 @@ public class EditActivity extends Activity {
         root.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 열려요."));
 
         root.addView(label("체크리스트 (선택)"));
-        root.addView(hint("≡를 끌어 순서를 바꿔요. 오른쪽 칸은 하루(회차)에 몇 번 하는지예요. 예: 영끌복권 3"));
+        root.addView(hint("≡를 끌어 순서를 바꿔요. 숫자 칸은 몇 번 하는지(예: 영끌복권 3), '하루' 버튼을 켜면 회차가 바뀌어도 그날 한 번 하면 끝인 항목(출석 등)이에요."));
         stepsBox = Ui.col(c);
         root.addView(stepsBox, Ui.lp(c, -1, -2, 6));
         for (String line : m.stepList()) {
             Object[] sp = Mission.splitStep(line);
-            addStepRow((String) sp[0], (Integer) sp[1], false);
+            addStepRow((String) sp[0], (Integer) sp[1], (Boolean) sp[2], false);
         }
         Button addStep = Ui.button(c, "+ 항목 추가", false);
-        addStep.setOnClickListener(v -> addStepRow("", 1, true));
+        addStep.setOnClickListener(v -> addStepRow("", 1, false, true));
         root.addView(addStep, Ui.lp(c, -1, -2, 6));
         root.addView(hint("첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시, 시각 미션은 그 시각마다) 새로 시작해요. 다 채워야 완료예요."));
 
@@ -190,7 +190,7 @@ public class EditActivity extends Activity {
     }
 
     /** 체크 항목 한 줄: ≡ 손잡이 + 이름 + 횟수 + 삭제. */
-    private void addStepRow(String label, int target, boolean focus) {
+    private void addStepRow(String label, int target, boolean daily, boolean focus) {
         final Context c = this;
         final LinearLayout r = Ui.row(c);
         View h = DragSort.handle(c);
@@ -203,13 +203,26 @@ public class EditActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(Ui.dp(c, 56), LinearLayout.LayoutParams.WRAP_CONTENT);
         cp.leftMargin = Ui.dp(c, 6);
         r.addView(cnt, cp);
+        final Button day = Ui.button(c, "하루", daily);
+        day.setTag(daily);
+        day.setPadding(0, 0, 0, 0);
+        day.setTextSize(13);
+        day.setOnClickListener(v -> {
+            boolean on = !(Boolean) day.getTag();
+            day.setTag(on);
+            day.setTextColor(on ? Ui.bg(c) : Ui.ink(c));
+            day.setBackground(Ui.round(c, on ? Ui.ink(c) : Ui.card(c), on ? 0 : Ui.line(c), 12));
+        });
+        LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48));
+        yp.leftMargin = Ui.dp(c, 6);
+        r.addView(day, yp);
         Button del = Ui.button(c, "✕", false);
         del.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48));
         dp.leftMargin = Ui.dp(c, 6);
         r.addView(del, dp);
         del.setOnClickListener(v -> stepsBox.removeView(r));
-        r.setTag(new EditText[]{name, cnt});
+        r.setTag(new Object[]{name, cnt, day});
         r.setBackgroundColor(Ui.bg(c));
         stepsBox.addView(r, Ui.lp(c, -1, -2, 6));
         DragSort.attach(stepsBox, r, h, null);
@@ -220,12 +233,13 @@ public class EditActivity extends Activity {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < stepsBox.getChildCount(); i++) {
             Object tag = stepsBox.getChildAt(i).getTag();
-            if (!(tag instanceof EditText[])) continue;
-            EditText[] f = (EditText[]) tag;
-            String name = f[0].getText().toString().replace("\n", " ").trim();
+            if (!(tag instanceof Object[])) continue;
+            Object[] f = (Object[]) tag;
+            String name = ((EditText) f[0]).getText().toString().replace("\n", " ").replace(Mission.DAILY, "").trim();
             if (name.isEmpty()) continue;
-            int t = toInt(f[1], 1, 1, 99);
-            b.append(b.length() == 0 ? "" : "\n").append(Mission.joinStep(name, t));
+            int t = toInt((EditText) f[1], 1, 1, 99);
+            boolean daily = (Boolean) ((Button) f[2]).getTag();
+            b.append(b.length() == 0 ? "" : "\n").append(Mission.joinStep(name, t, daily));
         }
         return b.toString();
     }
