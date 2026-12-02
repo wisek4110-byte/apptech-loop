@@ -43,7 +43,10 @@ public class Scheduler {
         long best = -1;
         for (Mission m : list) {
             if (!m.enabled || m.pkg.isEmpty()) continue;
-            if (m.type == Mission.AFTER && m.isDue(now)) continue; // 이미 대기 중, 열 때까지 다시 울릴 필요 없음
+            boolean due = m.isDue(now);
+            long r = nagAt(m, now);
+            if (due && r > 0 && (best < 0 || r < best)) best = r;
+            if (m.type == Mission.AFTER && due) continue; // 이미 대기 중, 열 때까지 다시 울릴 필요 없음
             long n = m.nextAfter(now);
             if (n > 0 && (best < 0 || n < best)) best = n;
         }
@@ -61,6 +64,23 @@ public class Scheduler {
         return best;
     }
 
+    /** 안 한 미션을 다시 알릴 다음 시각 (활동 시간 안에서만). 없으면 -1. */
+    static long nagAt(Mission m, long now) {
+        if (m.nag <= 0) return -1;
+        long ds = m.dueSince(now);
+        if (ds <= 0) return -1;
+        long step = m.nag * 60_000L;
+        long t = ds + ((now - ds) / step + 1) * step;
+        return m.inWindow(Mission.minuteOfDay(t)) ? t : -1;
+    }
+
+    static String alertKey(Mission m, long now) {
+        long ds = m.dueSince(now);
+        String k = m.id + "@" + ds;
+        if (m.nag > 0 && ds > 0) k += "#" + Math.max(0, (now - ds) / (m.nag * 60_000L));
+        return k;
+    }
+
     /** 대기열을 다시 계산해 알림을 갱신한다. alert=true면 새로 생긴 미션이 있을 때 소리/진동. */
     public static void refresh(Context c, boolean alert) {
         List<Mission> list = Store.load(c);
@@ -68,7 +88,7 @@ public class Scheduler {
         List<Mission> q = Store.queue(list, now);
 
         Set<String> keys = new HashSet<>();
-        for (Mission m : q) keys.add(m.id + "@" + m.dueSince(now));
+        for (Mission m : q) keys.add(alertKey(m, now));
         Set<String> old = new HashSet<>(Store.prefs(c).getStringSet("alerted", new HashSet<>()));
         boolean fresh = false;
         for (String k : keys) if (!old.contains(k)) fresh = true;
@@ -105,11 +125,13 @@ public class Scheduler {
         ensureChannel(c);
         Mission first = q.get(0);
         StringBuilder all = new StringBuilder();
-        for (int i = 0; i < q.size(); i++) all.append(i == 0 ? "▶ " : "· ").append(q.get(i).name()).append('\n');
         long now = System.currentTimeMillis();
-        for (Mission m : Store.load(c)) {
-            int left = m.enabled ? m.stepsLeft(now) : 0;
-            if (left > 0) all.append("☐ ").append(m.name()).append(" 체크 ").append(left).append("개 남음\n");
+        for (int i = 0; i < q.size(); i++) {
+            Mission m = q.get(i);
+            int left = m.stepList().isEmpty() ? 0 : m.stepsLeft(now);
+            all.append(i == 0 ? "▶ " : "· ").append(m.name());
+            if (left > 0) all.append("  (체크 ").append(left).append("개 남음)");
+            all.append('\n');
         }
 
         Notification.Builder b = new Notification.Builder(c, CH)
@@ -122,7 +144,7 @@ public class Scheduler {
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setShowWhen(true);
         Intent skip = new Intent(c, AlarmReceiver.class).setAction(ACT_SKIP).putExtra(EXTRA_ID, first.id);
-        b.addAction(new Notification.Action.Builder(null, "건너뛰기",
+        b.addAction(new Notification.Action.Builder(null, first.stepList().isEmpty() ? "건너뛰기" : "다 했어요",
                 PendingIntent.getBroadcast(c, 11, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         if (main != null && !main.id.equals(first.id)) {
             b.addAction(new Notification.Action.Builder(null, "메인: " + main.appLabel,
@@ -156,7 +178,17 @@ public class Scheduler {
                 }
             }
         }
-        if (ok && markDone) markDone(c, m.id);
+        if (ok) {
+            // 연 시각을 기록. 체크리스트가 있는 미션은 체크를 다 해야 완료, 없는 미션은 열면 완료.
+            List<Mission> l = Store.load(c);
+            Mission x = Store.find(l, m.id);
+            if (x != null) {
+                x.lastOpen = System.currentTimeMillis();
+                if (markDone && x.stepList().isEmpty()) x.lastDone = x.lastOpen;
+                Store.save(c, l);
+            }
+            refresh(c, false);
+        }
         return ok;
     }
 
@@ -164,7 +196,7 @@ public class Scheduler {
         List<Mission> list = Store.load(c);
         Mission m = Store.find(list, id);
         if (m == null) return;
-        m.lastDone = System.currentTimeMillis();
+        m.finishCycle(System.currentTimeMillis());
         Store.save(c, list);
         refresh(c, false);
     }

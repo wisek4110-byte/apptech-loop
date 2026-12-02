@@ -46,7 +46,10 @@ public class Store {
                 m.lastDone = o.optLong("lastDone");
                 m.steps = o.optString("steps");
                 m.stepsDone = o.optString("stepsDone");
-                m.stepsDay = o.optInt("stepsDay");
+                m.stepsKey = o.optLong("stepsKey");
+                m.nag = o.optInt("nag");
+                m.lastOpen = o.optLong("lastOpen");
+                m.tpl = o.optBoolean("tpl");
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -63,7 +66,8 @@ public class Store {
                         .put("type", m.type).put("every", m.every).put("offset", m.offset).put("times", m.times)
                         .put("after", m.after).put("start", m.start).put("end", m.end).put("link", m.link)
                         .put("main", m.main).put("enabled", m.enabled).put("lastDone", m.lastDone)
-                        .put("steps", m.steps).put("stepsDone", m.stepsDone).put("stepsDay", m.stepsDay);
+                        .put("steps", m.steps).put("stepsDone", m.stepsDone).put("stepsKey", m.stepsKey)
+                        .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl);
                 a.put(o);
             }
         } catch (Exception ignored) {
@@ -81,6 +85,9 @@ public class Store {
         List<Mission> q = new ArrayList<>();
         for (Mission m : list) if (m.isDue(now)) q.add(m);
         Collections.sort(q, (a, b) -> {
+            // 이번 회차에 이미 열어 본 미션은 뒤로 (체크만 남은 상태)
+            boolean oa = a.lastOpen >= a.dueSince(now), ob = b.lastOpen >= b.dueSince(now);
+            if (oa != ob) return oa ? 1 : -1;
             long da = a.dueSince(now), db = b.dueSince(now);
             if (da != db) return Long.compare(da, db);
             if (a.main != b.main) return a.main ? -1 : 1;
@@ -103,7 +110,9 @@ public class Store {
     }
 
     // ---------- 추천 템플릿 ----------
-    static Mission tpl(String key, String title, int type, int n, String times, String steps, boolean main) {
+    static final int TPL_VERSION = 2;
+
+    static Mission tpl(String key, String title, int type, int n, String times, String steps, int nag, boolean main) {
         Mission m = new Mission();
         m.id = UUID.randomUUID().toString();
         m.appLabel = key;
@@ -113,37 +122,69 @@ public class Store {
         if (type == Mission.AFTER) m.after = n;
         m.times = times;
         m.steps = steps;
+        m.nag = nag;
         m.main = main;
-        m.lastDone = System.currentTimeMillis(); // 불러온 순간부터 셈 (밀린 알림 폭탄 방지)
+        m.tpl = true;
+        m.lastDone = 0; // 오늘 회차부터 바로 체크할 수 있게 (이미 한 건 '다 했어요'로 넘기기)
         return m;
     }
 
-    /** 휴대폰에 깔린 앱 중 이름에 key가 들어간 앱의 패키지를 찾는다. */
+    static final String[][] KNOWN = {
+            {"하나머니", "kr.co.hanamembers.hmscustomer"},
+            {"카카오페이", "com.kakaopay.app"},
+            {"네이버페이", "com.naverfin.payapp"},
+    };
+
+    /** 휴대폰에 깔린 앱 중 key 앱의 패키지를 찾는다. 이름이 정확히 같은 앱을 먼저 고른다 (카카오페이 ≠ 카카오페이지). */
     static String findPkg(Context c, String key) {
         PackageManager pm = c.getPackageManager();
+        for (String[] k : KNOWN)
+            if (k[0].equals(key) && pm.getLaunchIntentForPackage(k[1]) != null) return k[1];
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String loose = null;
         for (ResolveInfo r : pm.queryIntentActivities(main, 0)) {
+            String p = r.activityInfo.packageName;
+            if (p.equals(c.getPackageName())) continue;
             String label = r.loadLabel(pm).toString().replace(" ", "");
-            if (label.contains(key) && !r.activityInfo.packageName.equals(c.getPackageName()))
-                return r.activityInfo.packageName;
+            if (label.equals(key)) return p;
+            int at = label.indexOf(key);
+            if (at >= 0 && loose == null) {
+                int after = at + key.length();
+                // 바로 뒤에 한글이 붙으면 다른 앱 (예: 카카오페이 → 카카오페이지)
+                boolean glued = after < label.length() && label.charAt(after) >= 0xAC00 && label.charAt(after) <= 0xD7A3;
+                if (!glued) loose = p;
+            }
         }
-        return null;
+        return loose;
     }
 
-    /** 설치된 앱만 추가하고, 추가한 개수를 돌려준다. 시각은 예시이니 사용자가 고친다. */
-    public static int addTemplates(Context c, List<Mission> list) {
-        Mission[] t = {
-                tpl("하나머니", "정각 미션", Mission.EVERY, 60, "", "", true),
-                tpl("하나머니", "오늘 할 일", Mission.TIMES, 0, "07:00",
-                        "출석체크\n행운상자\n오늘의 퀴즈\n걷기 머니 받기", false),
-                tpl("영끌", "냉장고 열기", Mission.AFTER, 60, "", "", false),
-                tpl("영끌", "출석체크", Mission.TIMES, 0, "08:00, 20:00", "", false),
-                tpl("카카오페이", "습관기록", Mission.TIMES, 0, "08:00, 12:00, 19:00", "", false),
-                tpl("네이버페이", "오늘의 미션·출석", Mission.TIMES, 0, "09:00", "", false),
+    static Mission[] templates() {
+        final String HOURLY = "머니사다리\n머니다트\n황금머니알\n"
+                + "긁고머니쌓기 · 래플\n긁고머니쌓기 · 머니박스\n긁고머니쌓기 · 황금네잎클로버\n긁고머니쌓기 · 돼지저금통\n"
+                + "이겨라머니\n머니운세\n머니타로";
+        return new Mission[]{
+                // 하나머니 (메인)
+                tpl("하나머니", "정각 미션", Mission.EVERY, 60, "", HOURLY, 20, true),
+                tpl("하나머니", "1시간마다", Mission.AFTER, 60, "", "보석모으기\n머니다트", 0, false),
+                tpl("하나머니", "오늘 할 일", Mission.TIMES, 0, "07:00", "출석체크\n걷고머니쌓기\n행운상자", 60, false),
+                // 카카오페이
+                tpl("카카오페이", "습관 기록", Mission.TIMES, 0, "08:00, 12:00, 18:00", "", 30, false),
+                tpl("카카오페이", "출석체크 · 쿠팡 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00",
+                        "출석체크\n쿠팡 보는 버튼 누르기", 30, false),
+                tpl("카카오페이", "하루 한 번", Mission.TIMES, 0, "12:00", "쬬르디뽑기\n만보기", 60, false),
+                // 네이버페이
+                tpl("네이버페이", "오늘 할 일", Mission.TIMES, 0, "09:00", "출석체크\n오늘운세\n성장미션", 60, false),
+                // 영끌
+                tpl("영끌", "출석체크", Mission.TIMES, 0, "08:00, 13:00", "", 0, false),
+                tpl("영끌", "냉장고 열기", Mission.AFTER, 60, "", "", 0, false),
         };
+    }
+
+    /** 설치된 앱만 추가하고, 추가한 개수를 돌려준다. 시각은 사용자가 고칠 수 있다. */
+    public static int addTemplates(Context c, List<Mission> list) {
         PackageManager pm = c.getPackageManager();
         int added = 0;
-        for (Mission m : t) {
+        for (Mission m : templates()) {
             String pkg = findPkg(c, m.appLabel);
             if (pkg == null) continue;
             boolean dup = false;
@@ -159,5 +200,22 @@ public class Store {
             added++;
         }
         return added;
+    }
+
+    /** 추천 미션 구성이 바뀌었으면, 예전 추천 미션을 지우고 새 구성으로 바꾼다. 직접 만든 미션은 그대로. */
+    public static void upgradeTemplates(Context c) {
+        if (prefs(c).getInt("tplVersion", 0) >= TPL_VERSION) return;
+        List<Mission> list = load(c);
+        java.util.Set<String> oldTitles = new java.util.HashSet<>(java.util.Arrays.asList(
+                "정각 미션", "오늘 할 일", "냉장고 열기", "출석체크", "습관기록", "습관기록 (아침·점심·저녁)", "오늘의 미션·출석"));
+        List<Mission> keep = new ArrayList<>();
+        for (Mission m : list) {
+            boolean wrongKakao = m.appLabel != null && m.appLabel.replace(" ", "").contains("카카오페이지");
+            if (m.tpl || (prefs(c).getInt("tplVersion", 0) == 0 && (oldTitles.contains(m.title) || wrongKakao))) continue;
+            keep.add(m);
+        }
+        addTemplates(c, keep);
+        save(c, keep);
+        prefs(c).edit().putInt("tplVersion", TPL_VERSION).putBoolean("init", true).apply();
     }
 }

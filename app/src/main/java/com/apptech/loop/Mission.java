@@ -30,15 +30,18 @@ public class Mission {
     public boolean main = false;
     public boolean enabled = true;
     public long lastDone = 0;
-    /** 체크리스트: 한 줄에 하나 (하나머니처럼 할 게 여러 개인 앱용). 매일 0시에 초기화. */
+    /** 체크리스트: 한 줄에 하나 (하나머니처럼 할 게 여러 개인 미션용). 회차마다 초기화. */
     public String steps = "";
     public String stepsDone = "";   // 체크한 줄 번호들 "0,2,3"
-    public int stepsDay = 0;        // 체크한 날짜 yyyymmdd
+    public long stepsKey = 0;       // 체크한 회차
+    public int nag = 0;             // 안 했으면 N분마다 다시 알림 (0 = 끔)
+    public long lastOpen = 0;       // 마지막으로 이 앱을 연 시각
+    public boolean tpl = false;     // 추천 미션에서 온 것
 
-    public static int today(long t) {
-        Calendar c = Calendar.getInstance();
-        c.setTimeInMillis(t);
-        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
+    /** 체크리스트 회차: 정각/시각 미션은 그 회차 시각, 쿨타임 미션은 마지막으로 다 한 시각. */
+    public long stepCycle(long now) {
+        if (type == AFTER) return lastDone;
+        return prevAtOrBefore(now);
     }
 
     public List<String> stepList() {
@@ -50,7 +53,7 @@ public class Mission {
 
     private List<Integer> doneIdx(long now) {
         List<Integer> out = new ArrayList<>();
-        if (stepsDay != today(now) || stepsDone == null) return out;
+        if (stepsKey != stepCycle(now) || stepsDone == null) return out;
         for (String x : stepsDone.split(",")) {
             try { out.add(Integer.parseInt(x.trim())); } catch (Exception ignored) { }
         }
@@ -59,6 +62,7 @@ public class Mission {
 
     public boolean stepDone(int i, long now) { return doneIdx(now).contains(i); }
 
+    /** 체크를 바꾼다. 다 체크하면 이번 회차 완료(lastDone)로 기록한다. */
     public void setStep(int i, boolean on, long now) {
         List<Integer> d = doneIdx(now);
         d.remove(Integer.valueOf(i));
@@ -66,7 +70,19 @@ public class Mission {
         StringBuilder b = new StringBuilder();
         for (int x : d) b.append(b.length() == 0 ? "" : ",").append(x);
         stepsDone = b.toString();
-        stepsDay = today(now);
+        stepsKey = stepCycle(now);
+        if (on && stepsLeft(now) == 0) lastDone = now;
+    }
+
+    /** 이번 회차를 통째로 완료 처리 (건너뛰기 / 다 했어요). */
+    public void finishCycle(long now) {
+        if (type != AFTER) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < stepList().size(); i++) b.append(i == 0 ? "" : ",").append(i);
+            stepsDone = b.toString();
+            stepsKey = stepCycle(now);
+        }
+        lastDone = now;
     }
 
     public int stepsLeft(long now) {
@@ -107,7 +123,7 @@ public class Mission {
         return out;
     }
 
-    boolean inWindow(int m) {
+    public boolean inWindow(int m) {
         if (start <= end) return m >= start && m <= end;
         return m >= start || m <= end; // 자정을 넘기는 활동 시간
     }

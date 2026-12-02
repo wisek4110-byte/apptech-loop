@@ -54,12 +54,7 @@ public class MainActivity extends Activity {
         setContentView(sv);
         getWindow().setStatusBarColor(Ui.bg(this));
 
-        if (!Store.getFlag(this, "init", false)) {
-            List<Mission> list = Store.load(this);
-            Store.addTemplates(this, list);
-            Store.save(this, list);
-            Store.setFlag(this, "init", true);
-        }
+        Store.upgradeTemplates(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
@@ -119,7 +114,7 @@ public class MainActivity extends Activity {
             go.setOnClickListener(v -> Scheduler.open(c, first, true));
             now1.addView(go, Ui.lp(c, -1, -2, 10));
             LinearLayout r = Ui.row(c);
-            Button skip = Ui.button(c, "건너뛰기", false);
+            Button skip = Ui.button(c, first.stepList().isEmpty() ? "건너뛰기" : "다 했어요", false);
             skip.setOnClickListener(v -> { Scheduler.markDone(c, first.id); render(); });
             r.addView(skip, Ui.weight(c, 0));
             if (main != null && !main.id.equals(first.id)) {
@@ -138,22 +133,20 @@ public class MainActivity extends Activity {
                 rr.addView(o);
                 now1.addView(rr, Ui.lp(c, -1, -2, 8));
             }
-            now1.addView(Ui.text(c, "앱을 열면 완료로 기록되고, 이 화면이나 알림을 누르면 다음 앱으로 넘어가요.", 13, false, Ui.mute(c)),
+            now1.addView(Ui.text(c, "체크리스트가 없는 미션은 열면 완료, 있는 미션은 아래 목록을 다 체크해야 완료예요. 알림을 누르면 아직 안 연 앱부터 열려요.", 13, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 10));
         }
 
-        // ---- 오늘 체크리스트 (하나머니처럼 할 게 여러 개인 앱) ----
-        List<Mission> withSteps = new ArrayList<>();
-        for (Mission m : list) if (m.enabled && !m.stepList().isEmpty()) withSteps.add(m);
-        Collections.sort(withSteps, (a, bb) -> a.main == bb.main ? 0 : (a.main ? -1 : 1));
-        for (final Mission m : withSteps) {
+        // ---- 지금 체크할 목록 (할 차례인 미션의 체크리스트) ----
+        for (final Mission m : q) {
             List<String> st = m.stepList();
+            if (st.isEmpty()) continue;
             int left = m.stepsLeft(now);
             LinearLayout box = Ui.cardBox(c, Ui.card(c));
             LinearLayout hr = Ui.row(c);
             hr.addView(Ui.iconView(c, m.pkg, 32));
             hr.addView(Ui.text(c, m.name(), 17, true, Ui.ink(c)), Ui.weight(c, 10));
-            hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 15, true, left == 0 ? Ui.mute(c) : Ui.ink(c)));
+            hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 15, true, Ui.ink(c)));
             box.addView(hr);
             for (int i = 0; i < st.size(); i++) {
                 final int idx = i;
@@ -172,9 +165,14 @@ public class MainActivity extends Activity {
                 });
                 box.addView(cb, Ui.lp(c, -1, -2, i == 0 ? 8 : 0));
             }
-            Button o = Ui.button(c, left == 0 ? "오늘 다 했어요 · 앱 열기" : m.appLabel + " 열기", left > 0);
-            o.setOnClickListener(v -> Scheduler.open(c, m, m.isDue(System.currentTimeMillis())));
-            box.addView(o, Ui.lp(c, -1, -2, 8));
+            LinearLayout br = Ui.row(c);
+            Button o = Ui.button(c, m.appLabel + " 열기", true);
+            o.setOnClickListener(v -> Scheduler.open(c, m, true));
+            br.addView(o, Ui.weight(c, 0));
+            Button all = Ui.button(c, "다 했어요", false);
+            all.setOnClickListener(v -> { Scheduler.markDone(c, m.id); render(); });
+            br.addView(all, Ui.weight(c, 8));
+            box.addView(br, Ui.lp(c, -1, -2, 8));
             root.addView(box, Ui.lp(c, -1, -2, 14));
         }
 
@@ -229,6 +227,7 @@ public class MainActivity extends Activity {
             tx.addView(Ui.text(c, nm, 16, true, m.enabled ? Ui.ink(c) : Ui.mute(c)));
             String sub = m.scheduleText();
             if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size() + "개";
+            if (m.nag > 0) sub += " · 안 하면 " + m.nag + "분마다 다시";
             if (c.getPackageManager().getLaunchIntentForPackage(m.pkg) == null) sub = "앱을 찾을 수 없음 — 눌러서 다시 고르기";
             tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
             r.addView(tx, Ui.weight(c, 12));
@@ -245,7 +244,7 @@ public class MainActivity extends Activity {
             r.setOnClickListener(v -> startActivity(new Intent(c, EditActivity.class).putExtra(Scheduler.EXTRA_ID, m.id)));
             root.addView(r, Ui.lp(c, -1, -2, 8));
         }
-        Button tpl = Ui.button(c, "추천 미션 불러오기 (깔린 앱만: 하나머니·영끌·카카오페이·네이버페이)", false);
+        Button tpl = Ui.button(c, "추천 미션 중 빠진 것 불러오기 (하나머니·카카오페이·네이버페이·영끌)", false);
         tpl.setOnClickListener(v -> {
             List<Mission> l2 = Store.load(c);
             int n = Store.addTemplates(c, l2);

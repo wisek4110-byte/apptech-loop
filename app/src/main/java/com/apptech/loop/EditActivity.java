@@ -25,7 +25,7 @@ public class EditActivity extends Activity {
     private boolean isNew;
     private LinearLayout root, everyBox, timesBox, afterBox;
     private Button appBtn;
-    private EditText title, every, offset, times, after, start, end, link, steps;
+    private EditText title, every, offset, times, after, start, end, link, steps, nag;
     private CheckBox main;
     private RadioGroup kind;
 
@@ -133,6 +133,11 @@ public class EditActivity extends Activity {
         afterBox.addView(hint("이 앱에서 열거나 '건너뛰기'를 누른 시각부터 셉니다."));
         root.addView(afterBox);
 
+        root.addView(label("안 했으면 다시 알림 (분, 0 = 끔)"));
+        nag = num(m.nag);
+        root.addView(nag, Ui.lp(c, -1, -2, 6));
+        root.addView(hint("빼먹으면 안 되는 루틴은 30이나 60으로. 완료할 때까지 그 간격으로 다시 울려요."));
+
         root.addView(label("활동 시간 (이 시간 밖에는 안 울림)"));
         LinearLayout se = Ui.row(c);
         start = Ui.input(c, Mission.hm(m.start), "07:00");
@@ -154,7 +159,7 @@ public class EditActivity extends Activity {
         steps.setGravity(android.view.Gravity.TOP);
         steps.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         root.addView(steps, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("하나머니처럼 할 게 여러 개면 적어 두세요. 첫 화면에 체크 목록이 생기고 매일 0시에 초기화돼요."));
+        root.addView(hint("할 게 여러 개면 적어 두세요. 첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시) 새로 시작해요. 다 체크해야 완료예요."));
 
         Button save = Ui.button(c, "저장", true);
         save.setOnClickListener(v -> save());
@@ -210,7 +215,8 @@ public class EditActivity extends Activity {
         m.end = Mission.parseHm(end.getText().toString(), 23 * 60 + 59);
         m.link = link.getText().toString().trim();
         String newSteps = steps.getText().toString().trim();
-        if (!newSteps.equals(m.steps)) { m.stepsDone = ""; m.stepsDay = 0; }
+        if (!newSteps.equals(m.steps)) { m.stepsDone = ""; m.stepsKey = 0; }
+        m.nag = toInt(nag, 0, 0, 720);
         m.steps = newSteps;
         m.main = main.isChecked();
         if (m.type == Mission.TIMES && m.timeList().isEmpty()) {
