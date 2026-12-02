@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.apptech.loop'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.apptech.loop'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName "1." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    // 직접 설치용 고정 서명 키. 빌드할 때마다 같은 키로 서명해야 새 버전을 덮어 설치할 수 있다.
+    signingConfigs {
+        loop {
+            storeFile file('apptech-loop.jks')
+            storePassword 'apptechloop'
+            keyAlias 'apptech'
+            keyPassword 'apptechloop'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.loop
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError false }
+}

@@ -1,0 +1,20 @@
+package com.apptech.loop;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/** 예약한 시각, 재부팅, 시간 변경, 알림의 '건너뛰기'를 받는다. */
+public class AlarmReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context c, Intent i) {
+        String a = i.getAction() == null ? "" : i.getAction();
+        if (Scheduler.ACT_SKIP.equals(a)) {
+            String id = i.getStringExtra(Scheduler.EXTRA_ID);
+            if (id != null) Scheduler.markDone(c, id);
+            return;
+        }
+        // ALARM, BOOT_COMPLETED, TIME_SET, TIMEZONE_CHANGED, MY_PACKAGE_REPLACED
+        Scheduler.refresh(c, Scheduler.ACT_ALARM.equals(a));
+    }
+}

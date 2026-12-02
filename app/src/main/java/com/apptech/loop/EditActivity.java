@@ -1,0 +1,236 @@
+package com.apptech.loop;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.UUID;
+
+/** 미션 추가/수정: 앱 고르기 + 언제 열지. */
+public class EditActivity extends Activity {
+    private Mission m;
+    private boolean isNew;
+    private LinearLayout root, everyBox, timesBox, afterBox;
+    private Button appBtn;
+    private EditText title, every, offset, times, after, start, end, link, steps;
+    private CheckBox main;
+    private RadioGroup kind;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        String id = getIntent().getStringExtra(Scheduler.EXTRA_ID);
+        List<Mission> list = Store.load(this);
+        m = id == null ? null : Store.find(list, id);
+        isNew = m == null;
+        if (isNew) {
+            m = new Mission();
+            m.id = UUID.randomUUID().toString();
+        }
+        build();
+        if (isNew) Ui.pickApp(this, this::setApp);
+    }
+
+    private void setApp(String pkg, String label) {
+        m.pkg = pkg;
+        m.appLabel = label;
+        appBtn.setText(label);
+        appBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null);
+    }
+
+    private TextView label(String s) {
+        TextView t = Ui.text(this, s, 14, true, Ui.ink(this));
+        t.setLayoutParams(Ui.lp(this, -1, -2, 18));
+        return t;
+    }
+
+    private TextView hint(String s) {
+        return Ui.text(this, s, 13, false, Ui.mute(this));
+    }
+
+    private EditText num(int v) {
+        EditText e = Ui.input(this, String.valueOf(v), "");
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return e;
+    }
+
+    private void build() {
+        final Context c = this;
+        ScrollView sv = new ScrollView(c);
+        sv.setBackgroundColor(Ui.bg(c));
+        root = Ui.col(c);
+        int p = Ui.dp(c, 18);
+        root.setPadding(p, Ui.dp(c, 24), p, Ui.dp(c, 40));
+        sv.addView(root);
+        setContentView(sv);
+        getWindow().setStatusBarColor(Ui.bg(c));
+
+        root.addView(Ui.text(c, isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
+
+        root.addView(label("열 앱"));
+        appBtn = Ui.button(c, m.pkg.isEmpty() ? "앱 고르기…" : m.appLabel, false);
+        appBtn.setOnClickListener(v -> Ui.pickApp(c, this::setApp));
+        root.addView(appBtn, Ui.lp(c, -1, -2, 6));
+
+        root.addView(label("미션 이름"));
+        title = Ui.input(c, m.title, "예: 정각 미션, 냉장고 열기, 습관기록");
+        root.addView(title, Ui.lp(c, -1, -2, 6));
+
+        main = new CheckBox(c);
+        main.setText("메인 앱 (할 일이 없을 때 돌아갈 앱, 하나만)");
+        main.setTextColor(Ui.ink(c));
+        main.setChecked(m.main);
+        root.addView(main, Ui.lp(c, -1, -2, 12));
+
+        root.addView(label("언제 열까요"));
+        kind = new RadioGroup(c);
+        String[] names = {"매 N분마다 (정각 미션 등)", "정해진 시각에 (아침·점심·저녁 등)", "연 뒤 N분 지나면 (냉장고 등 쿨타임)"};
+        for (int i = 0; i < 3; i++) {
+            RadioButton r = new RadioButton(c);
+            r.setId(100 + i);
+            r.setText(names[i]);
+            r.setTextColor(Ui.ink(c));
+            r.setTextSize(15);
+            kind.addView(r);
+        }
+        kind.check(100 + m.type);
+        root.addView(kind);
+
+        everyBox = Ui.col(c);
+        everyBox.addView(label("간격 (분)"));
+        every = num(m.every);
+        everyBox.addView(every);
+        everyBox.addView(label("시작 분"));
+        offset = num(m.offset);
+        everyBox.addView(offset);
+        everyBox.addView(hint("60분 + 0분 = 매시 정각, 30분 + 5분 = 매시 5분·35분"));
+        root.addView(everyBox);
+
+        timesBox = Ui.col(c);
+        timesBox.addView(label("시각 (쉼표로 구분)"));
+        times = Ui.input(c, m.times, "08:00, 12:00, 19:00");
+        timesBox.addView(times);
+        timesBox.addView(hint("앱에서 정한 시각에 맞춰 적어 주세요."));
+        root.addView(timesBox);
+
+        afterBox = Ui.col(c);
+        afterBox.addView(label("연 뒤 몇 분 후에 다시"));
+        after = num(m.after);
+        afterBox.addView(after);
+        afterBox.addView(hint("이 앱에서 열거나 '건너뛰기'를 누른 시각부터 셉니다."));
+        root.addView(afterBox);
+
+        root.addView(label("활동 시간 (이 시간 밖에는 안 울림)"));
+        LinearLayout se = Ui.row(c);
+        start = Ui.input(c, Mission.hm(m.start), "07:00");
+        end = Ui.input(c, Mission.hm(m.end), "23:59");
+        se.addView(start, Ui.weight(c, 0));
+        se.addView(Ui.text(c, "  ~  ", 16, false, Ui.ink(c)));
+        se.addView(end, Ui.weight(c, 0));
+        root.addView(se, Ui.lp(c, -1, -2, 6));
+
+        root.addView(label("바로 갈 링크 (선택)"));
+        link = Ui.input(c, m.link, "비우면 앱 첫 화면");
+        root.addView(link, Ui.lp(c, -1, -2, 6));
+        root.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 열려요."));
+
+        root.addView(label("체크리스트 (선택, 한 줄에 하나)"));
+        steps = Ui.input(c, m.steps, "출석체크\n행운상자\n퀴즈");
+        steps.setSingleLine(false);
+        steps.setMinLines(4);
+        steps.setGravity(android.view.Gravity.TOP);
+        steps.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        root.addView(steps, Ui.lp(c, -1, -2, 6));
+        root.addView(hint("하나머니처럼 할 게 여러 개면 적어 두세요. 첫 화면에 체크 목록이 생기고 매일 0시에 초기화돼요."));
+
+        Button save = Ui.button(c, "저장", true);
+        save.setOnClickListener(v -> save());
+        root.addView(save, Ui.lp(c, -1, -2, 24));
+
+        if (!isNew) {
+            Button del = Ui.button(c, "삭제", false);
+            del.setTextColor(0xFFD9480F);
+            del.setOnClickListener(v -> new AlertDialog.Builder(c).setMessage("이 미션을 지울까요?")
+                    .setPositiveButton("삭제", (d, w) -> {
+                        List<Mission> l = Store.load(c);
+                        Mission x = Store.find(l, m.id);
+                        if (x != null) l.remove(x);
+                        Store.save(c, l);
+                        Scheduler.refresh(c, false);
+                        finish();
+                    }).setNegativeButton("취소", null).show());
+            root.addView(del, Ui.lp(c, -1, -2, 10));
+        }
+
+        kind.setOnCheckedChangeListener((g, id) -> showKind());
+        showKind();
+    }
+
+    private void showKind() {
+        int t = kind.getCheckedRadioButtonId() - 100;
+        everyBox.setVisibility(t == Mission.EVERY ? View.VISIBLE : View.GONE);
+        timesBox.setVisibility(t == Mission.TIMES ? View.VISIBLE : View.GONE);
+        afterBox.setVisibility(t == Mission.AFTER ? View.VISIBLE : View.GONE);
+    }
+
+    private static int toInt(EditText e, int def, int min, int max) {
+        try {
+            int v = Integer.parseInt(e.getText().toString().trim());
+            return Math.max(min, Math.min(max, v));
+        } catch (Exception x) {
+            return def;
+        }
+    }
+
+    private void save() {
+        if (m.pkg.isEmpty()) {
+            Toast.makeText(this, "열 앱을 먼저 골라 주세요", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        m.title = title.getText().toString().trim();
+        m.type = Math.max(0, kind.getCheckedRadioButtonId() - 100);
+        m.every = toInt(every, 60, 5, 1440);
+        m.offset = toInt(offset, 0, 0, 1439);
+        m.times = times.getText().toString().trim();
+        m.after = toInt(after, 60, 1, 1440);
+        m.start = Mission.parseHm(start.getText().toString(), 0);
+        m.end = Mission.parseHm(end.getText().toString(), 23 * 60 + 59);
+        m.link = link.getText().toString().trim();
+        String newSteps = steps.getText().toString().trim();
+        if (!newSteps.equals(m.steps)) { m.stepsDone = ""; m.stepsDay = 0; }
+        m.steps = newSteps;
+        m.main = main.isChecked();
+        if (m.type == Mission.TIMES && m.timeList().isEmpty()) {
+            Toast.makeText(this, "시각을 08:00 처럼 적어 주세요", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<Mission> list = Store.load(this);
+        Mission old = Store.find(list, m.id);
+        if (old != null) {
+            m.lastDone = old.lastDone;
+            list.set(list.indexOf(old), m);
+        } else {
+            m.lastDone = System.currentTimeMillis(); // 새로 만든 순간은 '이미 한 것'으로 시작
+            list.add(m);
+        }
+        if (m.main) for (Mission x : list) if (x != m) x.main = false;
+        Store.save(this, list);
+        Scheduler.refresh(this, false);
+        Toast.makeText(this, "저장했어요", Toast.LENGTH_SHORT).show();
+        finish();
+    }
+}
