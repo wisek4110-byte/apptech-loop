@@ -3,6 +3,10 @@ package com.apptech.loop;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,36 +55,82 @@ public class Mission {
         return out;
     }
 
-    private List<Integer> doneIdx(long now) {
-        List<Integer> out = new ArrayList<>();
+    // 항목 끝에 "×3", " x3", "3번", "3회"가 붙으면 3번 세는 항목
+    private static final Pattern CNT = Pattern.compile("^(.*?)(?:\\s+[xX]|\\s*[×*])\\s*(\\d+)\\s*$|^(.*?)\\s*(\\d+)\\s*(?:번|회)\\s*$");
+
+    /** 한 줄을 {이름, 횟수}로 나눈다. */
+    public static Object[] splitStep(String line) {
+        Matcher m = CNT.matcher(line.trim());
+        if (m.matches()) {
+            String label = m.group(1) != null ? m.group(1) : m.group(3);
+            String n = m.group(2) != null ? m.group(2) : m.group(4);
+            try {
+                int t = Integer.parseInt(n);
+                if (!label.trim().isEmpty() && t >= 1 && t <= 99) return new Object[]{label.trim(), t};
+            } catch (Exception ignored) { }
+        }
+        return new Object[]{line.trim(), 1};
+    }
+
+    public static String joinStep(String label, int target) {
+        return target > 1 ? label.trim() + " ×" + target : label.trim();
+    }
+
+    public String stepLabel(int i) { return (String) splitStep(stepList().get(i))[0]; }
+
+    public int stepTarget(int i) { return (Integer) splitStep(stepList().get(i))[1]; }
+
+    /** 이번 회차의 항목별 횟수. 저장 형식 "0,2:1,3" ("i"만 있으면 다 한 것). */
+    private Map<Integer, Integer> counts(long now) {
+        Map<Integer, Integer> out = new HashMap<>();
         if (stepsKey != stepCycle(now) || stepsDone == null) return out;
+        List<String> st = stepList();
         for (String x : stepsDone.split(",")) {
-            try { out.add(Integer.parseInt(x.trim())); } catch (Exception ignored) { }
+            try {
+                String[] p = x.trim().split(":");
+                int i = Integer.parseInt(p[0]);
+                if (i < 0 || i >= st.size()) continue;
+                int t = (Integer) splitStep(st.get(i))[1];
+                out.put(i, p.length > 1 ? Math.min(t, Integer.parseInt(p[1])) : t);
+            } catch (Exception ignored) { }
         }
         return out;
     }
 
-    public boolean stepDone(int i, long now) { return doneIdx(now).contains(i); }
-
-    /** 체크를 바꾼다. 다 체크하면 이번 회차 완료(lastDone)로 기록한다. */
-    public void setStep(int i, boolean on, long now) {
-        List<Integer> d = doneIdx(now);
-        d.remove(Integer.valueOf(i));
-        if (on) d.add(i);
+    private void putCounts(Map<Integer, Integer> m, long now) {
         StringBuilder b = new StringBuilder();
-        for (int x : d) b.append(b.length() == 0 ? "" : ",").append(x);
+        for (Map.Entry<Integer, Integer> e : m.entrySet()) {
+            if (e.getValue() <= 0) continue;
+            b.append(b.length() == 0 ? "" : ",").append(e.getKey()).append(':').append(e.getValue());
+        }
         stepsDone = b.toString();
         stepsKey = stepCycle(now);
-        if (on && stepsLeft(now) == 0) lastDone = now;
     }
+
+    public int stepCount(int i, long now) {
+        Integer v = counts(now).get(i);
+        return v == null ? 0 : v;
+    }
+
+    public boolean stepDone(int i, long now) { return stepCount(i, now) >= stepTarget(i); }
+
+    /** 횟수를 바꾼다. 모든 항목이 다 차면 이번 회차 완료(lastDone)로 기록한다. */
+    public void setCount(int i, int n, long now) {
+        Map<Integer, Integer> m = counts(now);
+        int before = stepsLeft(now);
+        m.put(i, Math.max(0, Math.min(stepTarget(i), n)));
+        putCounts(m, now);
+        if (before > 0 && stepsLeft(now) == 0) lastDone = now;
+    }
+
+    public void setStep(int i, boolean on, long now) { setCount(i, on ? stepTarget(i) : 0, now); }
 
     /** 이번 회차를 통째로 완료 처리 (건너뛰기 / 다 했어요). */
     public void finishCycle(long now) {
         if (type != AFTER) {
-            StringBuilder b = new StringBuilder();
-            for (int i = 0; i < stepList().size(); i++) b.append(i == 0 ? "" : ",").append(i);
-            stepsDone = b.toString();
-            stepsKey = stepCycle(now);
+            Map<Integer, Integer> m = new HashMap<>();
+            for (int i = 0; i < stepList().size(); i++) m.put(i, stepTarget(i));
+            putCounts(m, now);
         }
         lastDone = now;
     }

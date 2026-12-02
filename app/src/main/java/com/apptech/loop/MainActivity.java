@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -85,11 +86,12 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        if (DragSort.active) return; // 끄는 중에는 다시 그리지 않음
         final Context c = this;
         root.removeAllViews();
         final List<Mission> list = Store.load(c);
         long now = System.currentTimeMillis();
-        List<Mission> q = Store.queue(list, now);
+        List<Mission> q = Store.queue(c, list, now);
         final Mission main = Store.mainMission(list);
 
         root.addView(Ui.text(c, "앱테크 루프", 28, true, Ui.ink(c)));
@@ -150,8 +152,30 @@ public class MainActivity extends Activity {
             box.addView(hr);
             for (int i = 0; i < st.size(); i++) {
                 final int idx = i;
+                final int target = m.stepTarget(i);
+                if (target > 1) {
+                    // 여러 번 하는 항목: 누를 때마다 1씩 (영끌복권 3번 등)
+                    final int cnt = m.stepCount(i, now);
+                    LinearLayout cr = Ui.row(c);
+                    cr.setMinimumHeight(Ui.dp(c, 48));
+                    boolean full = cnt >= target;
+                    cr.addView(Ui.text(c, (full ? "✓ " : "") + m.stepLabel(i), 16, false, full ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 6));
+                    Button minus = Ui.button(c, "−", false);
+                    minus.setPadding(0, 0, 0, 0);
+                    minus.setOnClickListener(v -> changeCount(m.id, idx, -1));
+                    cr.addView(minus, new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
+                    Button plus = full ? Ui.button(c, cnt + "/" + target, false) : Ui.gold(c, "+1  " + cnt + "/" + target);
+                    plus.setMinHeight(Ui.dp(c, 44));
+                    plus.setTextSize(15);
+                    plus.setOnClickListener(v -> changeCount(m.id, idx, 1));
+                    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(Ui.dp(c, 104), Ui.dp(c, 44));
+                    pp.leftMargin = Ui.dp(c, 6);
+                    cr.addView(plus, pp);
+                    box.addView(cr, Ui.lp(c, -1, -2, i == 0 ? 8 : 4));
+                    continue;
+                }
                 CheckBox cb = new CheckBox(c);
-                cb.setText(st.get(i));
+                cb.setText(m.stepLabel(i));
                 cb.setTextSize(16);
                 cb.setTextColor(Ui.ink(c));
                 cb.setMinHeight(Ui.dp(c, 44));
@@ -215,12 +239,28 @@ public class MainActivity extends Activity {
 
         if (list.isEmpty()) {
             root.addView(Ui.text(c, "+ 추가를 눌러 앱을 고르고, 언제 열지 정하세요.", 15, false, Ui.mute(c)), Ui.lp(c, -1, -2, 8));
+        } else {
+            boolean byDue = Store.getFlag(c, "orderByDue", false);
+            root.addView(Ui.text(c, byDue ? "지금은 먼저 밀린 미션부터 열어요 (아래 설정에서 바꿀 수 있어요)"
+                    : "이 순서대로 루프를 돌아요. 왼쪽 ≡를 끌어서 순서를 바꾸세요.", 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 4));
         }
+        final LinearLayout mlist = Ui.col(c);
+        root.addView(mlist, Ui.lp(c, -1, -2, 0));
         for (final Mission m : list) {
-            LinearLayout r = Ui.row(c);
+            final LinearLayout r = Ui.row(c);
             r.setBackground(Ui.round(c, Ui.card(c), Ui.line(c), 14));
             int p = Ui.dp(c, 12);
-            r.setPadding(p, p, Ui.dp(c, 4), p);
+            r.setPadding(0, p, Ui.dp(c, 4), p);
+            r.setTag(m.id);
+            View hd = DragSort.handle(c);
+            r.addView(hd);
+            DragSort.attach(mlist, r, hd, l -> {
+                List<String> ids = new ArrayList<>();
+                for (int k = 0; k < l.getChildCount(); k++) ids.add((String) l.getChildAt(k).getTag());
+                Store.reorder(c, ids);
+                Scheduler.refresh(c, false);
+                render();
+            });
             r.addView(Ui.iconView(c, m.pkg, 40));
             LinearLayout tx = Ui.col(c);
             String nm = m.name() + (m.main ? "  ★메인" : "");
@@ -242,7 +282,7 @@ public class MainActivity extends Activity {
             });
             r.addView(sw);
             r.setOnClickListener(v -> startActivity(new Intent(c, EditActivity.class).putExtra(Scheduler.EXTRA_ID, m.id)));
-            root.addView(r, Ui.lp(c, -1, -2, 8));
+            mlist.addView(r, Ui.lp(c, -1, -2, 8));
         }
         Button tpl = Ui.button(c, "추천 미션 중 빠진 것 불러오기 (하나머니·카카오페이·네이버페이·영끌)", false);
         tpl.setOnClickListener(v -> {
@@ -289,10 +329,36 @@ public class MainActivity extends Activity {
         ar.addView(auto);
         set.addView(ar, Ui.lp(c, -1, -2, 14));
 
+        LinearLayout orr = Ui.row(c);
+        LinearLayout ot = Ui.col(c);
+        ot.addView(Ui.text(c, "먼저 밀린 미션부터 열기", 15, true, Ui.ink(c)));
+        ot.addView(Ui.text(c, "끄면 '등록한 미션' 순서대로 돌아요. 켜면 오래 밀린 것부터, 같으면 메인 앱부터.", 13, false, Ui.mute(c)));
+        orr.addView(ot, Ui.weight(c, 0));
+        Switch ord = new Switch(c);
+        ord.setChecked(Store.getFlag(c, "orderByDue", false));
+        ord.setOnCheckedChangeListener((v, on) -> {
+            Store.setFlag(c, "orderByDue", on);
+            Scheduler.refresh(c, false);
+            render();
+        });
+        orr.addView(ord);
+        set.addView(orr, Ui.lp(c, -1, -2, 14));
+
         TextView foot = Ui.text(c, "미션을 열면 그 시각 미션은 완료로 처리돼요. 놓친 미션은 열 때까지 '지금 열 앱'에 남아 있어요.",
                 13, false, Ui.mute(c));
         foot.setGravity(Gravity.START);
         root.addView(foot, Ui.lp(c, -1, -2, 18));
+    }
+
+    private void changeCount(String id, int idx, int delta) {
+        List<Mission> l2 = Store.load(this);
+        Mission x = Store.find(l2, id);
+        if (x == null) return;
+        long t = System.currentTimeMillis();
+        x.setCount(idx, x.stepCount(idx, t) + delta, t);
+        Store.save(this, l2);
+        Scheduler.refresh(this, false);
+        render();
     }
 
     private void setting(LinearLayout parent, String label, boolean ok, Runnable fix) {

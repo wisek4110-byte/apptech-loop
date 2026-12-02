@@ -81,19 +81,36 @@ public class Store {
     }
 
     /** 지금 해야 할 미션들: 오래 밀린 순, 같으면 메인 앱 먼저. */
-    public static List<Mission> queue(List<Mission> list, long now) {
+    /** 루프 순서: 기본은 '등록한 미션' 목록 순서(끌어서 바꿈). 설정을 켜면 먼저 밀린 것부터. */
+    public static List<Mission> queue(Context c, List<Mission> list, long now) {
+        final boolean byDue = getFlag(c, "orderByDue", false);
+        final List<Mission> all = list;
         List<Mission> q = new ArrayList<>();
         for (Mission m : list) if (m.isDue(now)) q.add(m);
         Collections.sort(q, (a, b) -> {
             // 이번 회차에 이미 열어 본 미션은 뒤로 (체크만 남은 상태)
-            boolean oa = a.lastOpen >= a.dueSince(now), ob = b.lastOpen >= b.dueSince(now);
+            boolean oa = a.lastOpen > 0 && a.lastOpen >= a.dueSince(now);
+            boolean ob = b.lastOpen > 0 && b.lastOpen >= b.dueSince(now);
             if (oa != ob) return oa ? 1 : -1;
+            if (!byDue) return Integer.compare(all.indexOf(a), all.indexOf(b));
             long da = a.dueSince(now), db = b.dueSince(now);
             if (da != db) return Long.compare(da, db);
             if (a.main != b.main) return a.main ? -1 : 1;
-            return a.name().compareTo(b.name());
+            return Integer.compare(all.indexOf(a), all.indexOf(b));
         });
         return q;
+    }
+
+    /** ids 순서대로 미션 목록을 다시 저장한다. */
+    public static void reorder(Context c, List<String> ids) {
+        List<Mission> list = load(c);
+        List<Mission> out = new ArrayList<>();
+        for (String id : ids) {
+            Mission m = find(list, id);
+            if (m != null) out.add(m);
+        }
+        for (Mission m : list) if (!out.contains(m)) out.add(m);
+        save(c, out);
     }
 
     public static Mission mainMission(List<Mission> list) {
@@ -110,7 +127,7 @@ public class Store {
     }
 
     // ---------- 추천 템플릿 ----------
-    static final int TPL_VERSION = 2;
+    static final int TPL_VERSION = 3;
 
     static Mission tpl(String key, String title, int type, int n, String times, String steps, int nag, boolean main) {
         Mission m = new Mission();
@@ -175,16 +192,23 @@ public class Store {
                 // 네이버페이
                 tpl("네이버페이", "오늘 할 일", Mission.TIMES, 0, "09:00", "출석체크\n오늘운세\n성장미션", 60, false),
                 // 영끌
-                tpl("영끌", "출석체크", Mission.TIMES, 0, "08:00, 13:00", "", 0, false),
-                tpl("영끌", "냉장고 열기", Mission.AFTER, 60, "", "", 0, false),
+                tpl("영끌", "출석·냉장고 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00", "출석체크\n냉장고 열기", 30, false),
+                tpl("영끌", "냉장고 선물", Mission.AFTER, 60, "", "", 0, false),
+                tpl("영끌", "오늘 안에", Mission.TIMES, 0, "09:00", "영끌복권 ×3\n광고보고 포인트받기 ×7", 180, false),
         };
     }
 
     /** 설치된 앱만 추가하고, 추가한 개수를 돌려준다. 시각은 사용자가 고칠 수 있다. */
     public static int addTemplates(Context c, List<Mission> list) {
+        return addTemplates(c, list, null);
+    }
+
+    /** onlyApp 이 있으면 그 앱의 추천 미션만 추가한다. */
+    public static int addTemplates(Context c, List<Mission> list, String onlyApp) {
         PackageManager pm = c.getPackageManager();
         int added = 0;
         for (Mission m : templates()) {
+            if (onlyApp != null && !onlyApp.equals(m.appLabel)) continue;
             String pkg = findPkg(c, m.appLabel);
             if (pkg == null) continue;
             boolean dup = false;
@@ -202,20 +226,36 @@ public class Store {
         return added;
     }
 
-    /** 추천 미션 구성이 바뀌었으면, 예전 추천 미션을 지우고 새 구성으로 바꾼다. 직접 만든 미션은 그대로. */
+    /** 추천 미션 구성이 바뀌었으면 새 구성으로 바꾼다. 직접 만든 미션과 직접 고친 다른 미션은 그대로. */
     public static void upgradeTemplates(Context c) {
-        if (prefs(c).getInt("tplVersion", 0) >= TPL_VERSION) return;
+        int ver = prefs(c).getInt("tplVersion", 0);
+        if (ver >= TPL_VERSION) return;
         List<Mission> list = load(c);
-        java.util.Set<String> oldTitles = new java.util.HashSet<>(java.util.Arrays.asList(
-                "정각 미션", "오늘 할 일", "냉장고 열기", "출석체크", "습관기록", "습관기록 (아침·점심·저녁)", "오늘의 미션·출석"));
-        List<Mission> keep = new ArrayList<>();
-        for (Mission m : list) {
-            boolean wrongKakao = m.appLabel != null && m.appLabel.replace(" ", "").contains("카카오페이지");
-            if (m.tpl || (prefs(c).getInt("tplVersion", 0) == 0 && (oldTitles.contains(m.title) || wrongKakao))) continue;
-            keep.add(m);
+        if (ver < 2) {
+            // 처음 버전: 예전 추천 미션(카카오페이지 오류 포함)을 지우고 전부 새로
+            java.util.Set<String> oldTitles = new java.util.HashSet<>(java.util.Arrays.asList(
+                    "정각 미션", "오늘 할 일", "냉장고 열기", "출석체크", "습관기록", "습관기록 (아침·점심·저녁)", "오늘의 미션·출석"));
+            List<Mission> keep = new ArrayList<>();
+            for (Mission m : list) {
+                boolean wrongKakao = m.appLabel != null && m.appLabel.replace(" ", "").contains("카카오페이지");
+                if (m.tpl || (ver == 0 && (oldTitles.contains(m.title) || wrongKakao))) continue;
+                keep.add(m);
+            }
+            list = keep;
+            addTemplates(c, list);
+        } else {
+            // 2 → 3: 영끌 추천 미션만 새 구성으로 (출석·냉장고 오전/오후, 냉장고 선물 1시간, 오늘 안에 복권·광고)
+            String yk = findPkg(c, "영끌");
+            List<Mission> keep = new ArrayList<>();
+            for (Mission m : list) {
+                boolean oldYk = m.tpl && yk != null && yk.equals(m.pkg)
+                        && ("출석체크".equals(m.title) || "냉장고 열기".equals(m.title));
+                if (!oldYk) keep.add(m);
+            }
+            list = keep;
+            addTemplates(c, list, "영끌");
         }
-        addTemplates(c, keep);
-        save(c, keep);
+        save(c, list);
         prefs(c).edit().putInt("tplVersion", TPL_VERSION).putBoolean("init", true).apply();
     }
 }

@@ -85,7 +85,7 @@ public class Scheduler {
     public static void refresh(Context c, boolean alert) {
         List<Mission> list = Store.load(c);
         long now = System.currentTimeMillis();
-        List<Mission> q = Store.queue(list, now);
+        List<Mission> q = Store.queue(c, list, now);
 
         Set<String> keys = new HashSet<>();
         for (Mission m : q) keys.add(alertKey(m, now));

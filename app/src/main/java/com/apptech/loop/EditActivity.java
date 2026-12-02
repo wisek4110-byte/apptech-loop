@@ -25,7 +25,8 @@ public class EditActivity extends Activity {
     private boolean isNew;
     private LinearLayout root, everyBox, timesBox, afterBox;
     private Button appBtn;
-    private EditText title, every, offset, times, after, start, end, link, steps, nag;
+    private EditText title, every, offset, times, after, start, end, link, nag;
+    private LinearLayout stepsBox;
     private CheckBox main;
     private RadioGroup kind;
 
@@ -152,14 +153,18 @@ public class EditActivity extends Activity {
         root.addView(link, Ui.lp(c, -1, -2, 6));
         root.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 열려요."));
 
-        root.addView(label("체크리스트 (선택, 한 줄에 하나)"));
-        steps = Ui.input(c, m.steps, "출석체크\n행운상자\n퀴즈");
-        steps.setSingleLine(false);
-        steps.setMinLines(4);
-        steps.setGravity(android.view.Gravity.TOP);
-        steps.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        root.addView(steps, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("할 게 여러 개면 적어 두세요. 첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시) 새로 시작해요. 다 체크해야 완료예요."));
+        root.addView(label("체크리스트 (선택)"));
+        root.addView(hint("≡를 끌어 순서를 바꿔요. 오른쪽 칸은 하루(회차)에 몇 번 하는지예요. 예: 영끌복권 3"));
+        stepsBox = Ui.col(c);
+        root.addView(stepsBox, Ui.lp(c, -1, -2, 6));
+        for (String line : m.stepList()) {
+            Object[] sp = Mission.splitStep(line);
+            addStepRow((String) sp[0], (Integer) sp[1], false);
+        }
+        Button addStep = Ui.button(c, "+ 항목 추가", false);
+        addStep.setOnClickListener(v -> addStepRow("", 1, true));
+        root.addView(addStep, Ui.lp(c, -1, -2, 6));
+        root.addView(hint("첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시, 시각 미션은 그 시각마다) 새로 시작해요. 다 채워야 완료예요."));
 
         Button save = Ui.button(c, "저장", true);
         save.setOnClickListener(v -> save());
@@ -182,6 +187,47 @@ public class EditActivity extends Activity {
 
         kind.setOnCheckedChangeListener((g, id) -> showKind());
         showKind();
+    }
+
+    /** 체크 항목 한 줄: ≡ 손잡이 + 이름 + 횟수 + 삭제. */
+    private void addStepRow(String label, int target, boolean focus) {
+        final Context c = this;
+        final LinearLayout r = Ui.row(c);
+        View h = DragSort.handle(c);
+        r.addView(h);
+        EditText name = Ui.input(c, label, "항목 이름");
+        r.addView(name, Ui.weight(c, 0));
+        EditText cnt = Ui.input(c, String.valueOf(target), "1");
+        cnt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        cnt.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(Ui.dp(c, 56), LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.leftMargin = Ui.dp(c, 6);
+        r.addView(cnt, cp);
+        Button del = Ui.button(c, "✕", false);
+        del.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48));
+        dp.leftMargin = Ui.dp(c, 6);
+        r.addView(del, dp);
+        del.setOnClickListener(v -> stepsBox.removeView(r));
+        r.setTag(new EditText[]{name, cnt});
+        r.setBackgroundColor(Ui.bg(c));
+        stepsBox.addView(r, Ui.lp(c, -1, -2, 6));
+        DragSort.attach(stepsBox, r, h, null);
+        if (focus) name.requestFocus();
+    }
+
+    private String collectSteps() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < stepsBox.getChildCount(); i++) {
+            Object tag = stepsBox.getChildAt(i).getTag();
+            if (!(tag instanceof EditText[])) continue;
+            EditText[] f = (EditText[]) tag;
+            String name = f[0].getText().toString().replace("\n", " ").trim();
+            if (name.isEmpty()) continue;
+            int t = toInt(f[1], 1, 1, 99);
+            b.append(b.length() == 0 ? "" : "\n").append(Mission.joinStep(name, t));
+        }
+        return b.toString();
     }
 
     private void showKind() {
@@ -214,7 +260,7 @@ public class EditActivity extends Activity {
         m.start = Mission.parseHm(start.getText().toString(), 0);
         m.end = Mission.parseHm(end.getText().toString(), 23 * 60 + 59);
         m.link = link.getText().toString().trim();
-        String newSteps = steps.getText().toString().trim();
+        String newSteps = collectSteps();
         if (!newSteps.equals(m.steps)) { m.stepsDone = ""; m.stepsKey = 0; }
         m.nag = toInt(nag, 0, 0, 720);
         m.steps = newSteps;

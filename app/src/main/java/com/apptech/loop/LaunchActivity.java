@@ -23,7 +23,7 @@ public class LaunchActivity extends Activity {
             target = Store.mainMission(list);
             mark = target != null && target.isDue(System.currentTimeMillis());
         } else {
-            List<Mission> q = Store.queue(list, System.currentTimeMillis());
+            List<Mission> q = Store.queue(this, list, System.currentTimeMillis());
             if (!q.isEmpty()) target = q.get(0);
             else {
                 target = Store.mainMission(list); // 할 일이 없으면 메인 앱으로 복귀
