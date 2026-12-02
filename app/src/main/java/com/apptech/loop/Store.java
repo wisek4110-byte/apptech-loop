@@ -130,7 +130,7 @@ public class Store {
     }
 
     // ---------- 추천 템플릿 ----------
-    static final int TPL_VERSION = 4;
+    static final int TPL_VERSION = 5;
     public static final String MANBO_TIME = "21:00";
     static final String MANBO_HANA = "만보기 · 걷고머니쌓기 받기";
     static final String MANBO_KAKAO = "만보기 받기";
@@ -195,21 +195,21 @@ public class Store {
                 // 하나머니 (메인)
                 tpl("하나머니", "정각 미션", Mission.EVERY, 60, "", HOURLY, 20, true),
                 tpl("하나머니", "1시간마다", Mission.AFTER, 60, "", "보석모으기\n머니다트", 0, false),
-                tpl("하나머니", "오늘 할 일", Mission.TIMES, 0, "07:00", "출석체크\n행운상자", 60, false),
+                tpl("하나머니", "오늘 할 일", Mission.DAILY, 0, "07:00", "출석체크\n행운상자", 60, false),
                 // 카카오페이
                 tpl("카카오페이", "습관 기록", Mission.TIMES, 0, "08:00, 12:00, 18:00", "", 30, false),
                 tpl("카카오페이", "출석체크 · 쿠팡 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00",
                         "출석체크\n쿠팡 보는 버튼 누르기", 30, false),
-                tpl("카카오페이", "하루 한 번", Mission.TIMES, 0, "12:00", "쬬르디뽑기", 60, false),
+                tpl("카카오페이", "하루 한 번", Mission.DAILY, 0, "12:00", "쬬르디뽑기", 60, false),
                 // 네이버페이
-                tpl("네이버페이", "오늘 할 일", Mission.TIMES, 0, "09:00", "출석체크\n오늘운세\n성장미션", 60, false),
+                tpl("네이버페이", "오늘 할 일", Mission.DAILY, 0, "09:00", "출석체크\n오늘운세\n성장미션", 60, false),
                 // 영끌
                 tpl("영끌", "출석·냉장고 (오전/오후)", Mission.TIMES, 0, "08:00, 13:00", "출석체크\n냉장고 열기", 30, false),
                 tpl("영끌", "냉장고 선물", Mission.AFTER, 60, "", "", 0, false),
                 // 만보기: 걸음은 하루 종일 쌓이니 저녁에 한 번에 받기
-                tpl("하나머니", MANBO_HANA, Mission.TIMES, 0, MANBO_TIME, "", 30, false),
-                tpl("카카오페이", MANBO_KAKAO, Mission.TIMES, 0, MANBO_TIME, "", 30, false),
-                tpl("영끌", "오늘 안에", Mission.TIMES, 0, "09:00", "영끌복권 ×3\n광고보고 포인트받기 ×7", 180, false),
+                tpl("하나머니", MANBO_HANA, Mission.DAILY, 0, MANBO_TIME, "", 30, false),
+                tpl("카카오페이", MANBO_KAKAO, Mission.DAILY, 0, MANBO_TIME, "", 30, false),
+                tpl("영끌", "오늘 안에", Mission.DAILY, 0, "09:00", "영끌복권 ×3\n광고보고 포인트받기 ×7", 180, false),
         };
     }
 
@@ -293,6 +293,15 @@ public class Store {
                     }
                 }
                 addTemplates(c, list, null, new java.util.HashSet<>(java.util.Arrays.asList(MANBO_HANA, MANBO_KAKAO)));
+            }
+            if (ver < 5) {
+                // 4 → 5: '하루 한 번' 방식이 따로 생겨서, 하루 한 번짜리 추천 미션을 그 방식으로
+                java.util.Set<String> daily = new java.util.HashSet<>(java.util.Arrays.asList(
+                        "오늘 할 일", "하루 한 번", "오늘 안에", MANBO_HANA, MANBO_KAKAO));
+                for (Mission m : list) {
+                    if (m.tpl && m.type == Mission.TIMES && m.timeList().size() == 1 && daily.contains(m.title))
+                        m.type = Mission.DAILY;
+                }
             }
         }
         save(c, list);

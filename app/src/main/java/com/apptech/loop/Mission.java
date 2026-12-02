@@ -17,7 +17,8 @@ import java.util.Locale;
 public class Mission {
     public static final int EVERY = 0;   // 매 N분 (시계 기준, 예: 60분 + 0분 = 매시 정각)
     public static final int TIMES = 1;   // 정해진 시각들 (예: 08:00, 12:00, 19:00)
-    public static final int AFTER = 2;   // 마지막으로 연 뒤 N분 후 (예: 영끌 냉장고 1시간)
+    public static final int AFTER = 2;   // 쿨타임: 끝낸 뒤 N분 후 (예: 영끌 냉장고 선물 1시간)
+    public static final int DAILY = 3;   // 하루 한 번: 적은 시각부터 그날 안에만 하면 됨 (예: 만보기 21:00)
 
     public String id;
     public String pkg = "";
@@ -58,15 +59,15 @@ public class Mission {
     // 항목 끝에 "×3", " x3", "3번", "3회"가 붙으면 3번 세는 항목.
     // 끝에 " [하루1번]"이 붙으면 회차가 바뀌어도 그날 한 번 하면 끝인 항목 (출석 등).
     private static final Pattern CNT = Pattern.compile("^(.*?)(?:\\s+[xX]|\\s*[×*])\\s*(\\d+)\\s*$|^(.*?)\\s*(\\d+)\\s*(?:번|회)\\s*$");
-    public static final String DAILY = "[하루1번]";
+    public static final String DAILY_MARK = "[하루1번]";
 
     /** 한 줄을 {이름, 횟수, 하루1번}으로 나눈다. */
     public static Object[] splitStep(String line) {
         String l = line.trim();
         boolean daily = false;
-        if (l.endsWith(DAILY)) {
+        if (l.endsWith(DAILY_MARK)) {
             daily = true;
-            l = l.substring(0, l.length() - DAILY.length()).trim();
+            l = l.substring(0, l.length() - DAILY_MARK.length()).trim();
         }
         Matcher m = CNT.matcher(l);
         if (m.matches()) {
@@ -82,7 +83,7 @@ public class Mission {
 
     public static String joinStep(String label, int target, boolean daily) {
         String s = target > 1 ? label.trim() + " ×" + target : label.trim();
-        return daily ? s + " " + DAILY : s;
+        return daily ? s + " " + DAILY_MARK : s;
     }
 
     public String stepLabel(int i) { return (String) splitStep(stepList().get(i))[0]; }
@@ -223,6 +224,10 @@ public class Mission {
         List<Integer> out = new ArrayList<>();
         if (type == TIMES) {
             for (int t : timeList()) if (inWindow(t)) out.add(t);
+        } else if (type == DAILY) {
+            List<Integer> tl = timeList();
+            int t = tl.isEmpty() ? start : tl.get(0);
+            if (inWindow(t)) out.add(t);
         } else if (type == EVERY) {
             int n = Math.max(5, every);
             int off = ((offset % n) + n) % n;
@@ -314,11 +319,18 @@ public class Mission {
                 for (int t : timeList()) b.append(b.length() == 0 ? "" : ", ").append(hm(t));
                 return (b.length() == 0 ? "시각 없음" : b.toString()) + w;
             }
+            case DAILY: {
+                List<Integer> tl = timeList();
+                return "하루 한 번 · " + hm(tl.isEmpty() ? start : tl.get(0)) + "부터";
+            }
             case AFTER:
-                return "연 뒤 " + after + "분마다" + w;
-            default:
-                if (every == 60) return "매시 " + String.format(Locale.US, "%02d", ((offset % 60) + 60) % 60) + "분" + w;
-                return every + "분마다" + (offset % every != 0 ? " (+" + offset % every + "분)" : "") + w;
+                return "쿨타임 · 끝낸 뒤 " + after + "분";
+            default: {
+                int mm = ((offset % 60) + 60) % 60;
+                String at = mm == 0 ? "정각" : String.format(Locale.US, "%02d분", mm);
+                if (every % 60 != 0) return every + "분마다" + w;
+                return (every == 60 ? "매시 " : (every / 60) + "시간마다 ") + at + w;
+            }
         }
     }
 

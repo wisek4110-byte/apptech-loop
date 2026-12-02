@@ -23,9 +23,9 @@ import java.util.UUID;
 public class EditActivity extends Activity {
     private Mission m;
     private boolean isNew;
-    private LinearLayout root, everyBox, timesBox, afterBox;
+    private LinearLayout root, everyBox, timesBox, afterBox, dailyBox;
     private Button appBtn;
-    private EditText title, every, offset, times, after, start, end, link, nag;
+    private EditText title, every, offset, times, after, start, end, link, nag, dailyAt;
     private LinearLayout stepsBox;
     private CheckBox main;
     private RadioGroup kind;
@@ -85,8 +85,8 @@ public class EditActivity extends Activity {
             Button manbo = Ui.button(c, "만보기 미션으로 채우기 (저녁 " + Store.MANBO_TIME + " 한 번, 안 받으면 30분마다)", false);
             manbo.setOnClickListener(v -> {
                 if (title.getText().toString().trim().isEmpty()) title.setText("만보기 받기");
-                kind.check(100 + Mission.TIMES);
-                times.setText(Store.MANBO_TIME);
+                kind.check(100 + Mission.DAILY);
+                dailyAt.setText(Store.MANBO_TIME);
                 nag.setText("30");
                 Toast.makeText(c, "돈이돼지처럼 중간 미션이 있으면 아래 체크리스트에 적어 두세요", Toast.LENGTH_LONG).show();
             });
@@ -108,42 +108,61 @@ public class EditActivity extends Activity {
         main.setChecked(m.main);
         root.addView(main, Ui.lp(c, -1, -2, 12));
 
-        root.addView(label("언제 열까요"));
+        root.addView(label("언제 알릴까요"));
         kind = new RadioGroup(c);
-        String[] names = {"매 N분마다 (정각 미션 등)", "정해진 시각에 (아침·점심·저녁 등)", "연 뒤 N분 지나면 (냉장고 등 쿨타임)"};
-        for (int i = 0; i < 3; i++) {
+        // 보이는 순서: 매시 정각 · 정해진 시각 · 하루 한 번 · 쿨타임
+        int[] order = {Mission.EVERY, Mission.TIMES, Mission.DAILY, Mission.AFTER};
+        String[] names = {
+                "매시 정각 — 시계 기준으로 매시간",
+                "정해진 시각 — 적은 시각마다",
+                "하루 한 번 — 오늘 안에만 하면 됨",
+                "쿨타임 — 끝낸 뒤 N분 지나면 다시"};
+        for (int i = 0; i < order.length; i++) {
             RadioButton r = new RadioButton(c);
-            r.setId(100 + i);
+            r.setId(100 + order[i]);
             r.setText(names[i]);
             r.setTextColor(Ui.ink(c));
             r.setTextSize(15);
+            r.setMinHeight(Ui.dp(c, 44));
             kind.addView(r);
         }
         kind.check(100 + m.type);
         root.addView(kind);
 
         everyBox = Ui.col(c);
-        everyBox.addView(label("간격 (분)"));
-        every = num(m.every);
-        everyBox.addView(every);
-        everyBox.addView(label("시작 분"));
-        offset = num(m.offset);
-        everyBox.addView(offset);
-        everyBox.addView(hint("60분 + 0분 = 매시 정각, 30분 + 5분 = 매시 5분·35분"));
+        everyBox.addView(hint("언제 끝냈든 상관없이 시계가 그 분이 되면 울려요. 예: 하나머니 정각 미션 → 10:00, 11:00, 12:00…"));
+        LinearLayout er = Ui.row(c);
+        every = num(m.every % 60 == 0 ? Math.max(1, m.every / 60) : 1);
+        er.addView(every, Ui.weight(c, 0));
+        er.addView(Ui.text(c, "  시간마다,  ", 15, false, Ui.ink(c)));
+        offset = num(((m.offset % 60) + 60) % 60);
+        er.addView(offset, Ui.weight(c, 0));
+        er.addView(Ui.text(c, "  분에", 15, false, Ui.ink(c)));
+        everyBox.addView(er, Ui.lp(c, -1, -2, 8));
+        everyBox.addView(hint("1시간마다 0분에 = 매시 정각, 1시간마다 30분에 = 10:30, 11:30…"));
         root.addView(everyBox);
 
         timesBox = Ui.col(c);
-        timesBox.addView(label("시각 (쉼표로 구분)"));
-        times = Ui.input(c, m.times, "08:00, 12:00, 19:00");
-        timesBox.addView(times);
-        timesBox.addView(hint("앱에서 정한 시각에 맞춰 적어 주세요."));
+        timesBox.addView(hint("적은 시각마다 새 회차가 시작돼요. 예: 카카오페이 습관 08:00, 12:00, 18:00"));
+        times = Ui.input(c, m.type == Mission.DAILY ? "" : m.times, "08:00, 12:00, 18:00");
+        timesBox.addView(times, Ui.lp(c, -1, -2, 8));
         root.addView(timesBox);
 
+        dailyBox = Ui.col(c);
+        dailyBox.addView(hint("이 시각부터 할 일로 뜨고, 그날 끝내면 끝이에요. 0시에 새로 시작해요. 예: 만보기 21:00, 영끌 복권·광고 09:00"));
+        List<Integer> tl = m.timeList();
+        dailyAt = Ui.input(c, tl.isEmpty() ? "" : Mission.hm(tl.get(0)), "21:00");
+        dailyBox.addView(dailyAt, Ui.lp(c, -1, -2, 8));
+        root.addView(dailyBox);
+
         afterBox = Ui.col(c);
-        afterBox.addView(label("연 뒤 몇 분 후에 다시"));
+        afterBox.addView(hint("내가 끝낸 시각부터 셉니다. 10:17에 끝내면 60분 뒤 11:17에 다시 울려요. 예: 영끌 냉장고 선물, 하나머니 보석모으기"));
+        LinearLayout ar = Ui.row(c);
         after = num(m.after);
-        afterBox.addView(after);
-        afterBox.addView(hint("이 앱에서 열거나 '건너뛰기'를 누른 시각부터 셉니다."));
+        ar.addView(after, Ui.weight(c, 0));
+        ar.addView(Ui.text(c, "  분 뒤에 다시", 15, false, Ui.ink(c)));
+        afterBox.addView(ar, Ui.lp(c, -1, -2, 8));
+        afterBox.addView(hint("체크 항목이 없으면 앱을 연 시각, 있으면 다 체크한 시각이 '끝낸 시각'이에요."));
         root.addView(afterBox);
 
         root.addView(label("안 했으면 다시 알림 (분, 0 = 끔)"));
@@ -247,7 +266,7 @@ public class EditActivity extends Activity {
             Object tag = stepsBox.getChildAt(i).getTag();
             if (!(tag instanceof Object[])) continue;
             Object[] f = (Object[]) tag;
-            String name = ((EditText) f[0]).getText().toString().replace("\n", " ").replace(Mission.DAILY, "").trim();
+            String name = ((EditText) f[0]).getText().toString().replace("\n", " ").replace(Mission.DAILY_MARK, "").trim();
             if (name.isEmpty()) continue;
             int t = toInt((EditText) f[1], 1, 1, 99);
             boolean daily = (Boolean) ((Button) f[2]).getTag();
@@ -260,6 +279,7 @@ public class EditActivity extends Activity {
         int t = kind.getCheckedRadioButtonId() - 100;
         everyBox.setVisibility(t == Mission.EVERY ? View.VISIBLE : View.GONE);
         timesBox.setVisibility(t == Mission.TIMES ? View.VISIBLE : View.GONE);
+        dailyBox.setVisibility(t == Mission.DAILY ? View.VISIBLE : View.GONE);
         afterBox.setVisibility(t == Mission.AFTER ? View.VISIBLE : View.GONE);
     }
 
@@ -279,9 +299,9 @@ public class EditActivity extends Activity {
         }
         m.title = title.getText().toString().trim();
         m.type = Math.max(0, kind.getCheckedRadioButtonId() - 100);
-        m.every = toInt(every, 60, 5, 1440);
-        m.offset = toInt(offset, 0, 0, 1439);
-        m.times = times.getText().toString().trim();
+        m.every = toInt(every, 1, 1, 24) * 60;
+        m.offset = toInt(offset, 0, 0, 59);
+        m.times = (m.type == Mission.DAILY ? dailyAt : times).getText().toString().trim();
         m.after = toInt(after, 60, 1, 1440);
         m.start = Mission.parseHm(start.getText().toString(), 0);
         m.end = Mission.parseHm(end.getText().toString(), 23 * 60 + 59);
@@ -291,7 +311,7 @@ public class EditActivity extends Activity {
         m.nag = toInt(nag, 0, 0, 720);
         m.steps = newSteps;
         m.main = main.isChecked();
-        if (m.type == Mission.TIMES && m.timeList().isEmpty()) {
+        if ((m.type == Mission.TIMES || m.type == Mission.DAILY) && m.timeList().isEmpty()) {
             Toast.makeText(this, "시각을 08:00 처럼 적어 주세요", Toast.LENGTH_SHORT).show();
             return;
         }
