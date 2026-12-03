@@ -43,6 +43,68 @@ public class Mission {
     public long lastOpen = 0;       // 마지막으로 이 앱을 연 시각
     public boolean tpl = false;     // 추천 미션에서 온 것
 
+    // 완료 기준: 언제 '했다'로 칠까
+    public static final int DONE_AUTO = -1;  // 기본: 체크 항목 없으면 앱 열면, 있으면 직접
+    public static final int DONE_TAP = 0;    // 알림(팝업)을 누른 순간
+    public static final int DONE_OPEN = 1;   // 앱을 연 순간
+    public static final int DONE_MANUAL = 2; // 직접 체크하거나 '다 했어요'를 눌러야
+    public int doneMode = DONE_AUTO;
+
+    /** 기간 (yyyymmdd, 0 = 제한 없음). 기간 래플처럼 정해진 날짜에만 뜨는 미션용. */
+    public int fromDay = 0;
+    public int toDay = 0;
+
+    public int doneModeEff() {
+        if (doneMode >= 0) return doneMode;
+        return stepList().isEmpty() ? DONE_OPEN : DONE_MANUAL;
+    }
+
+    public static String doneModeText(int mode) {
+        switch (mode) {
+            case DONE_TAP: return "알림 누르면 완료";
+            case DONE_OPEN: return "앱 열면 완료";
+            case DONE_MANUAL: return "직접 체크해야 완료";
+            default: return "자동";
+        }
+    }
+
+    public boolean inPeriod(long t) {
+        int d = day(t);
+        return (fromDay == 0 || d >= fromDay) && (toDay == 0 || d <= toDay);
+    }
+
+    /** 기간이 끝났나 (종료일이 지남). */
+    public boolean ended(long now) { return toDay > 0 && day(now) > toDay; }
+
+    /** yyyymmdd 날의 0시. */
+    public static long dayStart(int yyyymmdd) {
+        Calendar c = Calendar.getInstance();
+        c.clear();
+        c.set(yyyymmdd / 10000, (yyyymmdd / 100) % 100 - 1, yyyymmdd % 100, 0, 0, 0);
+        return c.getTimeInMillis();
+    }
+
+    public static String dayText(int yyyymmdd) {
+        return ((yyyymmdd / 100) % 100) + "/" + (yyyymmdd % 100);
+    }
+
+    /** "12/1~12/31 · D-28" 같은 기간 표시. 기간이 없으면 "". */
+    public String periodText(long now) {
+        if (fromDay == 0 && toDay == 0) return "";
+        String r = (fromDay > 0 ? dayText(fromDay) : "") + "~" + (toDay > 0 ? dayText(toDay) : "");
+        int today = day(now);
+        if (fromDay > 0 && today < fromDay) {
+            long dd = (dayStart(fromDay) - dayStart(today)) / 86_400_000L;
+            return r + " · " + dd + "일 뒤 시작";
+        }
+        if (toDay > 0) {
+            if (today > toDay) return r + " · 끝남";
+            long dd = Math.round((dayStart(toDay) - dayStart(today)) / 86_400_000.0);
+            return r + (dd == 0 ? " · 오늘 마지막" : " · D-" + dd);
+        }
+        return r;
+    }
+
     /** 체크리스트 회차: 정각/시각 미션은 그 회차 시각, 쿨타임 미션은 마지막으로 다 한 시각. */
     public long stepCycle(long now) {
         if (type == AFTER) return lastDone;
@@ -248,7 +310,7 @@ public class Mission {
         return c.getTimeInMillis();
     }
 
-    static int minuteOfDay(long t) {
+    public static int minuteOfDay(long t) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(t);
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
@@ -256,7 +318,13 @@ public class Mission {
 
     /** t 이후(초과) 첫 알림 시각. 없으면 -1. */
     public long nextAfter(long t) {
-        if (!enabled) return -1;
+        if (!enabled || ended(t)) return -1;
+        if (fromDay > 0 && day(t) < fromDay) t = dayStart(fromDay) - 1; // 시작일 전이면 시작일부터
+        long x = nextAfterRaw(t);
+        return (x > 0 && inPeriod(x)) ? x : -1;
+    }
+
+    private long nextAfterRaw(long t) {
         if (type == AFTER) {
             long due = lastDone == 0 ? t : lastDone + Math.max(1, after) * 60_000L;
             if (due <= t) due = t + 1000;
@@ -297,12 +365,13 @@ public class Mission {
     /** 지금 해야 하는(놓친 것 포함) 상태인가. */
     public boolean isDue(long now) {
         if (!enabled || pkg == null || pkg.isEmpty()) return false;
+        if (!inPeriod(now)) return false;
         if (type == AFTER) {
             if (!inWindow(minuteOfDay(now))) return false;
             return lastDone == 0 || now >= lastDone + Math.max(1, after) * 60_000L;
         }
         long prev = prevAtOrBefore(now);
-        return prev > 0 && prev > lastDone;
+        return prev > 0 && prev > lastDone && inPeriod(prev);
     }
 
     /** 대기열 정렬용: 언제부터 밀려 있었나. */

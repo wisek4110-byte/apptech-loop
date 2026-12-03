@@ -23,9 +23,13 @@ public class Store {
     }
 
     public static List<Mission> load(Context c) {
+        return fromJsonArray(prefs(c).getString("missions", "[]"));
+    }
+
+    static List<Mission> fromJsonArray(String json) {
         List<Mission> out = new ArrayList<>();
         try {
-            JSONArray a = new JSONArray(prefs(c).getString("missions", "[]"));
+            JSONArray a = new JSONArray(json);
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 Mission m = new Mission();
@@ -52,6 +56,9 @@ public class Store {
                 m.tpl = o.optBoolean("tpl");
                 m.dailyDone = o.optString("dailyDone");
                 m.dailyKey = o.optInt("dailyKey");
+                m.doneMode = o.optInt("doneMode", Mission.DONE_AUTO);
+                m.fromDay = o.optInt("fromDay");
+                m.toDay = o.optInt("toDay");
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -60,6 +67,10 @@ public class Store {
     }
 
     public static void save(Context c, List<Mission> list) {
+        prefs(c).edit().putString("missions", toJsonArray(list)).apply();
+    }
+
+    static String toJsonArray(List<Mission> list) {
         JSONArray a = new JSONArray();
         try {
             for (Mission m : list) {
@@ -70,12 +81,53 @@ public class Store {
                         .put("main", m.main).put("enabled", m.enabled).put("lastDone", m.lastDone)
                         .put("steps", m.steps).put("stepsDone", m.stepsDone).put("stepsKey", m.stepsKey)
                         .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl)
-                        .put("dailyDone", m.dailyDone).put("dailyKey", m.dailyKey);
+                        .put("dailyDone", m.dailyDone).put("dailyKey", m.dailyKey)
+                        .put("doneMode", m.doneMode).put("fromDay", m.fromDay).put("toDay", m.toDay);
                 a.put(o);
             }
         } catch (Exception ignored) {
         }
-        prefs(c).edit().putString("missions", a.toString()).apply();
+        return a.toString();
+    }
+
+    // ---------- 되돌리기: 완료 처리 직전 상태 하나를 보관 ----------
+    public static void keepUndo(Context c, Mission before) {
+        List<Mission> one = new ArrayList<>();
+        one.add(before);
+        String json = toJsonArray(one);
+        prefs(c).edit().putString("undo", json).putLong("undoAt", System.currentTimeMillis())
+                .putString("undoName", before.name()).apply();
+    }
+
+    /** 10분 안에 완료 처리한 게 있으면 그 이름, 없으면 null. */
+    public static String undoName(Context c) {
+        long at = prefs(c).getLong("undoAt", 0);
+        if (System.currentTimeMillis() - at > 10 * 60_000L) return null;
+        return prefs(c).getString("undoName", null);
+    }
+
+    public static boolean undo(Context c) {
+        String json = prefs(c).getString("undo", null);
+        prefs(c).edit().remove("undo").remove("undoAt").remove("undoName").apply();
+        if (json == null) return false;
+        List<Mission> one = fromJsonArray(json);
+        if (one.isEmpty()) return false;
+        Mission b = one.get(0);
+        List<Mission> list = load(c);
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id.equals(b.id)) {
+                Mission cur = list.get(i);
+                // 완료 상태만 되돌리고, 그 사이 바뀐 설정은 그대로 둔다
+                cur.lastDone = b.lastDone;
+                cur.stepsDone = b.stepsDone;
+                cur.stepsKey = b.stepsKey;
+                cur.dailyDone = b.dailyDone;
+                cur.dailyKey = b.dailyKey;
+                save(c, list);
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Mission find(List<Mission> list, String id) {

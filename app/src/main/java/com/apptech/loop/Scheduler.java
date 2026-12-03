@@ -19,6 +19,8 @@ import java.util.Set;
 /** 알람 예약, 알림 표시, 앱 실행을 맡는다. */
 public class Scheduler {
     static final String CH = "due";
+    static final String CH_QUIET = "quiet";
+    public static final String ACT_MUTE = "com.apptech.loop.MUTE";
     static final int NOTI_ID = 7;
     public static final String EXTRA_ID = "mission_id";
     public static final String ACT_NEXT = "com.apptech.loop.NEXT";
@@ -34,6 +36,34 @@ public class Scheduler {
             ch.setDescription("미션 시각이 되면 울리고, 누르면 그 앱을 바로 엽니다.");
             nm.createNotificationChannel(ch);
         }
+        if (nm.getNotificationChannel(CH_QUIET) == null) {
+            NotificationChannel q = new NotificationChannel(CH_QUIET, "할 일 목록 (소리 없음)", NotificationManager.IMPORTANCE_LOW);
+            q.setDescription("할 일 목록을 소리 없이 갱신하거나, 알림을 끈 동안 보여 줍니다.");
+            nm.createNotificationChannel(q);
+        }
+    }
+
+    // ---------- 알림 잠시 끄기 ----------
+    public static long muteUntil(Context c) {
+        long u = Store.prefs(c).getLong("muteUntil", 0);
+        return u > System.currentTimeMillis() ? u : 0;
+    }
+
+    public static void setMute(Context c, long until) {
+        Store.prefs(c).edit().putLong("muteUntil", until).apply();
+        refresh(c, false);
+    }
+
+    /** 내일(또는 오늘) 아침 활동 시작 시각. */
+    public static long nextMorning(Context c, int minuteOfDay) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        long now = cal.getTimeInMillis();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60);
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        if (cal.getTimeInMillis() <= now) cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        return cal.getTimeInMillis();
     }
 
     /** 다음 알람 하나를 예약한다. */
@@ -50,6 +80,8 @@ public class Scheduler {
             long n = m.nextAfter(now);
             if (n > 0 && (best < 0 || n < best)) best = n;
         }
+        long mu = muteUntil(c);
+        if (mu > 0 && (best < 0 || mu < best)) best = mu; // 끈 시간이 끝나면 밀린 것 다시 알림
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent pi = PendingIntent.getBroadcast(c, 1,
                 new Intent(c, AlarmReceiver.class).setAction(ACT_ALARM),
@@ -86,13 +118,16 @@ public class Scheduler {
         List<Mission> list = Store.load(c);
         long now = System.currentTimeMillis();
         List<Mission> q = Store.queue(c, list, now);
+        boolean muted = muteUntil(c) > 0;
 
         Set<String> keys = new HashSet<>();
         for (Mission m : q) keys.add(alertKey(m, now));
         Set<String> old = new HashSet<>(Store.prefs(c).getStringSet("alerted", new HashSet<>()));
         boolean fresh = false;
         for (String k : keys) if (!old.contains(k)) fresh = true;
-        Store.prefs(c).edit().putStringSet("alerted", keys).apply();
+        // 끈 동안은 '알렸음'으로 기록하지 않아서, 끈 시간이 끝나면 그 사이 생긴 것을 다시 알린다
+        if (!muted) Store.prefs(c).edit().putStringSet("alerted", keys).apply();
+        if (muted) alert = false;
 
         show(c, q, Store.mainMission(list), alert && fresh);
 
@@ -100,7 +135,7 @@ public class Scheduler {
             PowerManager pm = c.getSystemService(PowerManager.class);
             if (pm != null && pm.isInteractive()) {
                 try {
-                    c.startActivity(new Intent(c, LaunchActivity.class).setAction(ACT_NEXT)
+                    c.startActivity(new Intent(c, LaunchActivity.class).setAction(ACT_NEXT).putExtra("auto", true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
                 } catch (Exception ignored) {
                 }
@@ -134,9 +169,10 @@ public class Scheduler {
             all.append('\n');
         }
 
-        Notification.Builder b = new Notification.Builder(c, CH)
+        long mu = muteUntil(c);
+        Notification.Builder b = new Notification.Builder(c, alert ? CH : CH_QUIET)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("지금 할 일 " + q.size() + "개 — 누르면 이번에 할 것 보기")
+                .setContentTitle("지금 할 일 " + q.size() + "개" + (mu > 0 ? " · 알림 꺼짐 ~" + MainActivity.clock(mu) : " — 누르면 이번에 할 것 보기"))
                 .setContentText("다음: " + first.name() + (first.remaining(now).isEmpty() ? "" : " — " + String.join(", ", first.remaining(now))))
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString().trim()))
                 .setContentIntent(launchPi(c, ACT_NEXT, null, 10))
@@ -149,6 +185,11 @@ public class Scheduler {
         if (main != null && !main.id.equals(first.id)) {
             b.addAction(new Notification.Action.Builder(null, "메인: " + main.appLabel,
                     launchPi(c, ACT_MAIN, null, 12)).build());
+        }
+        if (mu == 0) {
+            Intent mute = new Intent(c, AlarmReceiver.class).setAction(ACT_MUTE).putExtra("min", 60);
+            b.addAction(new Notification.Action.Builder(null, "1시간 끄기",
+                    PendingIntent.getBroadcast(c, 13, mute, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
         nm.notify(NOTI_ID, b.build());
     }
@@ -183,8 +224,13 @@ public class Scheduler {
             List<Mission> l = Store.load(c);
             Mission x = Store.find(l, m.id);
             if (x != null) {
-                x.lastOpen = System.currentTimeMillis();
-                if (markDone && x.stepList().isEmpty()) x.lastDone = x.lastOpen;
+                long now = System.currentTimeMillis();
+                // 완료 기준이 '직접 체크'가 아니면 연 순간 완료 (알림 누르면 완료인 미션도 앱을 열면 완료)
+                if (markDone && x.doneModeEff() != Mission.DONE_MANUAL && x.isDue(now)) {
+                    Store.keepUndo(c, x);
+                    x.finishCycle(now);
+                }
+                x.lastOpen = now;
                 Store.save(c, l);
             }
             refresh(c, false);
@@ -196,6 +242,7 @@ public class Scheduler {
         List<Mission> list = Store.load(c);
         Mission m = Store.find(list, id);
         if (m == null) return;
+        Store.keepUndo(c, m);
         m.finishCycle(System.currentTimeMillis());
         Store.save(c, list);
         refresh(c, false);

@@ -21,6 +21,8 @@ import java.util.List;
  */
 public class LaunchActivity extends Activity {
     private FrameLayout dim;
+    private String tapDoneId;   // 알림을 눌러서 바로 완료 처리한 미션
+    private String justDone;    // 이 팝업에서 방금 완료 처리한 미션 이름 (되돌리기용)
 
     @Override
     protected void onCreate(Bundle b) {
@@ -43,6 +45,20 @@ public class LaunchActivity extends Activity {
             if (!q.isEmpty()) go(q.get(0), true);
             else go(Store.mainMission(list), false); // 할 일이 없으면 메인 앱으로 복귀
             return;
+        }
+
+        // '알림 누르면 완료' 미션은 누른 순간 완료로 기록 (자동으로 뜬 팝업은 제외)
+        if (!in.getBooleanExtra("auto", false)) {
+            long now = System.currentTimeMillis();
+            List<Mission> q = Store.queue(this, list, now);
+            if (!q.isEmpty() && q.get(0).doneModeEff() == Mission.DONE_TAP) {
+                Mission f = q.get(0);
+                Store.keepUndo(this, f);
+                f.finishCycle(now);
+                Store.save(this, list);
+                Scheduler.refresh(this, false);
+                tapDoneId = f.id;
+            }
         }
 
         dim = new FrameLayout(this);
@@ -83,7 +99,63 @@ public class LaunchActivity extends Activity {
         col.setClickable(true); // 카드 안을 눌러도 닫히지 않게
         int p = Ui.dp(this, 16);
 
-        if (q.isEmpty()) {
+        Cards.Actions act = new Cards.Actions() {
+            public void open(Mission m) { go(m, true); }
+            public void done(Mission m) {
+                if (m.isDue(System.currentTimeMillis())) {
+                    Scheduler.markDone(LaunchActivity.this, m.id);
+                    justDone = m.name();
+                }
+                tapDoneId = null;
+                render();
+            }
+            public void changed() { render(); }
+        };
+
+        // 방금 완료 처리한 것 되돌리기
+        if (justDone != null && tapDoneId == null) {
+            LinearLayout ub = Ui.row(this);
+            ub.setBackground(Ui.round(this, 0xE6202326, 0, 12));
+            ub.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            ub.addView(Ui.text(this, "✓ " + justDone + " 완료", 14, false, Color.WHITE), Ui.weight(this, 0));
+            Button u = Ui.button(this, "되돌리기", false);
+            u.setOnClickListener(v -> {
+                Store.undo(this);
+                Scheduler.refresh(this, false);
+                justDone = null;
+                render();
+            });
+            ub.addView(u);
+            col.addView(ub, Ui.lp(this, -1, -2, 0));
+            col.addView(Ui.text(this, " ", 4, false, Color.WHITE));
+        }
+
+        Mission tapped = tapDoneId == null ? null : Store.find(list, tapDoneId);
+        if (tapped != null) {
+            // 알림을 누른 순간 완료로 기록한 미션: 그래도 한 번 보여 주고 되돌릴 수 있게
+            col.addView(Ui.text(this, "✓ 알림을 눌러서 완료로 기록했어요", 15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
+            col.addView(Cards.build(this, tapped, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
+            LinearLayout br = Ui.row(this);
+            Button undo = Ui.button(this, "되돌리기 (아직 안 했어요)", false);
+            undo.setOnClickListener(v -> {
+                Store.undo(this);
+                Scheduler.refresh(this, false);
+                tapDoneId = null;
+                render();
+            });
+            br.addView(undo, Ui.weight(this, 0));
+            col.addView(br, Ui.lp(this, -1, -2, 10));
+            if (!q.isEmpty()) {
+                Button next = Ui.button(this, "다음 미션 보기 · " + q.size() + "개 남음", true);
+                next.setOnClickListener(v -> { tapDoneId = null; render(); });
+                col.addView(next, Ui.lp(this, -1, -2, 8));
+            }
+            Button later = Ui.button(this, "닫기", false);
+            later.setBackground(Ui.round(this, 0x33FFFFFF, 0, 12));
+            later.setTextColor(Color.WHITE);
+            later.setOnClickListener(v -> close());
+            col.addView(later, Ui.lp(this, -1, -2, 8));
+        } else if (q.isEmpty()) {
             LinearLayout box = Ui.cardBox(this, glass(Ui.card(this)));
             box.addView(Ui.text(this, "지금 할 일은 다 끝났어요", 18, true, Ui.ink(this)));
             if (main != null) {
@@ -99,11 +171,7 @@ public class LaunchActivity extends Activity {
             col.addView(Ui.text(this, q.size() == 1 ? "이번에 할 것" : "이번에 할 것 · 뒤에 " + (q.size() - 1) + "개 더",
                     15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
             Mission first = q.get(0);
-            col.addView(Cards.build(this, first, now, true, glass(Ui.goldBg(this)), new Cards.Actions() {
-                public void open(Mission m) { go(m, true); }
-                public void done(Mission m) { Scheduler.markDone(LaunchActivity.this, m.id); render(); }
-                public void changed() { render(); }
-            }), Ui.lp(this, -1, -2, 8));
+            col.addView(Cards.build(this, first, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
             Button later = Ui.button(this, "나중에", false);
             later.setBackground(Ui.round(this, 0x33FFFFFF, 0, 12));
             later.setTextColor(Color.WHITE);

@@ -14,6 +14,11 @@ public class AlarmReceiver extends BroadcastReceiver {
             if (id != null) Scheduler.markDone(c, id);
             return;
         }
+        if (Scheduler.ACT_MUTE.equals(a)) {
+            int min = i.getIntExtra("min", 60);
+            Scheduler.setMute(c, System.currentTimeMillis() + min * 60_000L);
+            return;
+        }
         // ALARM, BOOT_COMPLETED, TIME_SET, TIMEZONE_CHANGED, MY_PACKAGE_REPLACED
         Scheduler.refresh(c, Scheduler.ACT_ALARM.equals(a));
     }

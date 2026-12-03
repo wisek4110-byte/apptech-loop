@@ -84,6 +84,37 @@ public class MainActivity extends Activity {
         return (same ? today : other).format(d);
     }
 
+    /** 알림을 얼마 동안 끌지 고르는 창. */
+    private void askMute() {
+        final Context c = this;
+        final int morning = 7 * 60;
+        String[] items = {"30분", "1시간", "2시간", "3시간", "내일 아침 7시까지", "몇 시까지 끌지 고르기", "몇 분 동안 끌지 입력"};
+        new android.app.AlertDialog.Builder(c).setTitle("알림 잠시 끄기")
+                .setItems(items, (d, w) -> {
+                    long now = System.currentTimeMillis();
+                    switch (w) {
+                        case 0: Scheduler.setMute(c, now + 30 * 60_000L); break;
+                        case 1: Scheduler.setMute(c, now + 60 * 60_000L); break;
+                        case 2: Scheduler.setMute(c, now + 120 * 60_000L); break;
+                        case 3: Scheduler.setMute(c, now + 180 * 60_000L); break;
+                        case 4: Scheduler.setMute(c, Scheduler.nextMorning(c, morning)); break;
+                        case 5:
+                            Pickers.time(c, "몇 시까지 끌까요", Mission.minuteOfDay(now + 60 * 60_000L), t -> {
+                                Scheduler.setMute(c, Scheduler.nextMorning(c, t));
+                                render();
+                            });
+                            return;
+                        default:
+                            Pickers.number(c, "몇 분 동안 끌까요", 5, 720, 90, "분", null, new int[]{45, 90, 150, 240}, n -> {
+                                Scheduler.setMute(c, System.currentTimeMillis() + n * 60_000L);
+                                render();
+                            });
+                            return;
+                    }
+                    render();
+                }).setNegativeButton("취소", null).show();
+    }
+
     private void render() {
         if (DragSort.active) return; // 끄는 중에는 다시 그리지 않음
         final Context c = this;
@@ -97,6 +128,40 @@ public class MainActivity extends Activity {
         long next = Store.prefs(c).getLong("nextAlarm", -1);
         root.addView(Ui.text(c, next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음", 14, false, Ui.mute(c)),
                 Ui.lp(c, -1, -2, 4));
+
+        // ---- 알림 잠시 끄기 ----
+        long mu = Scheduler.muteUntil(c);
+        if (mu > 0) {
+            LinearLayout mb = Ui.cardBox(c, Ui.card(c));
+            LinearLayout mr = Ui.row(c);
+            mr.addView(Ui.text(c, "🔕 알림 꺼짐 · " + clock(mu) + "까지\n그동안 소리·팝업 없이 목록만 쌓여요", 15, false, Ui.ink(c)), Ui.weight(c, 0));
+            Button on = Ui.button(c, "다시 켜기", true);
+            on.setOnClickListener(v -> { Scheduler.setMute(c, 0); render(); });
+            mr.addView(on);
+            mb.addView(mr);
+            root.addView(mb, Ui.lp(c, -1, -2, 12));
+        } else {
+            Button off = Ui.button(c, "🔕 알림 잠시 끄기", false);
+            off.setOnClickListener(v -> askMute());
+            root.addView(off, Ui.lp(c, -1, -2, 12));
+        }
+
+        // ---- 방금 완료 처리한 것 되돌리기 ----
+        String un = Store.undoName(c);
+        if (un != null) {
+            LinearLayout ub = Ui.row(c);
+            ub.setBackground(Ui.round(c, Ui.card(c), Ui.line(c), 12));
+            ub.setPadding(Ui.dp(c, 14), Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 4));
+            ub.addView(Ui.text(c, "✓ " + un + " 완료 처리함", 14, false, Ui.ink(c)), Ui.weight(c, 0));
+            Button u = Ui.button(c, "되돌리기", false);
+            u.setOnClickListener(v -> {
+                Store.undo(c);
+                Scheduler.refresh(c, false);
+                render();
+            });
+            ub.addView(u);
+            root.addView(ub, Ui.lp(c, -1, -2, 10));
+        }
 
         // ---- 지금 할 일: 미션 하나당 카드 한 장 (루프 순서대로) ----
         Cards.Actions act = new Cards.Actions() {
@@ -124,7 +189,7 @@ public class MainActivity extends Activity {
                 bm.setOnClickListener(v -> Scheduler.open(c, main, false));
                 root.addView(bm, Ui.lp(c, -1, -2, 10));
             }
-            root.addView(Ui.text(c, "체크 항목이 없는 미션은 열면 끝, 있는 미션은 다 체크해야 끝나요. 끝낸 항목은 '✓ 끝'으로 접혀요.", 13, false, Ui.mute(c)),
+            root.addView(Ui.text(c, "언제 '했다'로 칠지는 미션마다 정할 수 있어요 (알림 누르면 / 앱 열면 / 직접 체크). 잘못 완료되면 '되돌리기'.", 13, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 8));
         }
 
@@ -196,6 +261,9 @@ public class MainActivity extends Activity {
             String sub = m.scheduleText();
             if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size() + "개";
             if (m.nag > 0) sub += " · 안 하면 " + m.nag + "분마다 다시";
+            if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
+            String per = m.periodText(now);
+            if (!per.isEmpty()) sub += " · 기간 " + per;
             if (c.getPackageManager().getLaunchIntentForPackage(m.pkg) == null) sub = "앱을 찾을 수 없음 — 눌러서 다시 고르기";
             tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
             r.addView(tx, Ui.weight(c, 12));

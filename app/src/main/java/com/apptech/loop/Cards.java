@@ -34,7 +34,10 @@ public class Cards {
         hr.addView(Ui.iconView(c, m.pkg, 36));
         LinearLayout tx = Ui.col(c);
         tx.addView(Ui.text(c, m.name(), 17, true, Ui.ink(c)));
-        tx.addView(Ui.text(c, roundText(m, now), 13, false, Ui.mute(c)));
+        String sub = roundText(m, now);
+        String per = m.periodText(now);
+        if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
+        tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
         hr.addView(tx, Ui.weight(c, 10));
         List<String> st = m.stepList();
         if (!st.isEmpty()) {
