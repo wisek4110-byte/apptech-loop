@@ -1,9 +1,14 @@
 package com.apptech.loop;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 세로 목록에서 손잡이(≡)를 끌어 줄 순서를 바꾸는 작은 도우미.
@@ -12,8 +17,16 @@ import android.widget.LinearLayout;
 public class DragSort {
     /** 끄는 중에는 화면을 다시 그리지 않도록 알려 준다. */
     public static boolean active = false;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static long activeAt = 0;
 
-    public interface Dropped { void on(LinearLayout list); }
+    /** 지금 끄는 중인가. 손을 뗀 신호가 안 와도 5초가 지나면 풀린다 (화면이 멈춘 채로 남지 않게). */
+    public static boolean busy() {
+        return active && System.currentTimeMillis() - activeAt < 5000;
+    }
+
+    /** 놓은 뒤의 줄 순서 (각 줄의 tag). */
+    public interface Dropped { void on(List<Object> tags); }
 
     private static int fullHeight(View v) {
         int h = v.getHeight();
@@ -39,11 +52,13 @@ public class DragSort {
                         shift = 0;
                         moved = false;
                         active = true;
+                        activeAt = System.currentTimeMillis();
                         list.requestDisallowInterceptTouchEvent(true); // 위쪽 스크롤이 터치를 뺏지 않게
                         row.setElevation(Ui.dp(row.getContext(), 8));
                         row.setAlpha(0.92f);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
+                        activeAt = System.currentTimeMillis();
                         float dy = e.getRawY() - startY - shift;
                         int idx = list.indexOfChild(row);
                         if (dy > 0 && idx < list.getChildCount() - 1) {
@@ -75,7 +90,18 @@ public class DragSort {
                         row.setAlpha(1f);
                         active = false;
                         list.requestDisallowInterceptTouchEvent(false);
-                        if (moved && dropped != null) dropped.on(list);
+                        if (moved && dropped != null) {
+                            // 순서는 지금 읽어 두고, 저장·다시 그리기는 터치 처리가 끝난 뒤에 한다.
+                            // (터치를 처리하는 도중에 화면을 지우면 안드로이드가 튕긴다)
+                            final List<Object> tags = new ArrayList<>();
+                            for (int k = 0; k < list.getChildCount(); k++) tags.add(list.getChildAt(k).getTag());
+                            MAIN.post(() -> {
+                                try {
+                                    dropped.on(tags);
+                                } catch (Exception ignored) {
+                                }
+                            });
+                        }
                         return true;
                 }
                 return false;

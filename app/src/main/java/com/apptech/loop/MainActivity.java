@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
-        if (DragSort.active) return; // 끄는 중에는 다시 그리지 않음
+        if (DragSort.busy()) return; // 끄는 중에는 다시 그리지 않음
         final Context c = this;
         root.removeAllViews();
         final List<Mission> list = Store.load(c);
@@ -247,12 +247,12 @@ public class MainActivity extends Activity {
             r.setTag(m.id);
             View hd = DragSort.handle(c);
             r.addView(hd);
-            DragSort.attach(mlist, r, hd, l -> {
+            DragSort.attach(mlist, r, hd, tags -> {
                 List<String> ids = new ArrayList<>();
-                for (int k = 0; k < l.getChildCount(); k++) ids.add((String) l.getChildAt(k).getTag());
+                for (Object t : tags) if (t instanceof String) ids.add((String) t);
                 Store.reorder(c, ids);
                 Scheduler.refresh(c, false);
-                render();
+                if (!isFinishing()) render();
             });
             r.addView(Ui.iconView(c, m.pkg, 40));
             LinearLayout tx = Ui.col(c);
