@@ -24,12 +24,14 @@ dump() {
 }
 alive() { adb shell pidof $PKG; }
 
+SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}; echo "screen $W x $H"
+CX=$((W / 2))
 # 목록이 보일 때까지 아래로 스크롤
 for i in 1 2 3 4 5 6; do
   dump ui$i
   N=$(python3 .github/uicheck/handles.py $OUT/ui$i.xml | wc -l)
   [ "$N" -ge 3 ] && break
-  adb shell input swipe 540 1500 540 700 400; sleep 1
+  adb shell input swipe $CX $((H * 75 / 100)) $CX $((H * 35 / 100)) 300; sleep 1
 done
 adb exec-out screencap -p > $OUT/before.png
 python3 .github/uicheck/handles.py $OUT/ui$i.xml | tee $OUT/handles.txt
