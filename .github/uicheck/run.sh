@@ -15,7 +15,13 @@ adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4
 
-dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml $OUT/$1.xml >/dev/null; }
+dump() {
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml
+  adb pull /sdcard/ui.xml $OUT/$1.xml >/dev/null
+  echo "-- $1: content-desc"; grep -o 'content-desc="[^"]\+"' $OUT/$1.xml | sort | uniq -c | head -20
+  echo "-- $1: text"; grep -o ' text="[^"]\+"' $OUT/$1.xml | head -40
+}
 alive() { adb shell pidof $PKG; }
 
 # 목록이 보일 때까지 아래로 스크롤
