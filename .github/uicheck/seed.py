@@ -1,15 +1,27 @@
-# 에뮬레이터 테스트용: 미션 4개를 넣은 설정 파일을 만든다
+# 에뮬레이터 테스트용: 실제 쓰는 구성과 비슷한 미션 11개 (할 일 카드가 여러 개 뜨도록 lastDone=0)
 import json, time, sys
 from xml.sax.saxutils import escape
-now = int(time.time() * 1000)
-apps = [("com.android.settings", "설정"), ("com.android.contacts", "연락처"),
-        ("com.android.dialer", "전화"), ("com.android.camera2", "카메라")]
+apps = ["com.android.settings", "com.android.chrome", "com.android.contacts", "com.android.dialer",
+        "com.google.android.apps.maps", "com.android.camera2"]
+HOURLY = "머니사다리\n머니다트\n황금머니알\n긁고머니쌓기 · 래플\n이겨라머니\n머니운세\n머니타로"
+rows = [
+    (0, "하나머니", "정각 미션", 0, "", HOURLY, 20, True, 0, 0),
+    (0, "하나머니", "1시간마다", 2, "", "보석모으기\n머니다트", 0, False, 0, 0),
+    (0, "하나머니", "오늘 할 일", 3, "07:00", "출석체크\n행운상자", 60, False, 0, 0),
+    (1, "카카오페이", "습관 기록", 1, "08:00, 12:00, 18:00", "", 30, False, 0, 0),
+    (1, "카카오페이", "출석체크 · 쿠팡 (오전/오후)", 1, "08:00, 13:00", "출석체크\n쿠팡 보는 버튼 누르기", 30, False, 0, 0),
+    (1, "카카오페이", "하루 한 번", 3, "12:00", "쬬르디뽑기", 60, False, 0, 0),
+    (2, "네이버페이", "오늘 할 일", 3, "09:00", "출석체크 [하루1번]\n오늘운세\n성장미션", 60, False, 0, 0),
+    (3, "영끌", "출석·냉장고 (오전/오후)", 1, "08:00, 13:00", "출석체크\n냉장고 열기", 30, False, 0, 0),
+    (3, "영끌", "냉장고 선물", 2, "", "", 0, False, 0, 0),
+    (3, "영끌", "오늘 안에", 3, "09:00", "영끌복권 ×3\n광고보고 포인트받기 ×7", 180, False, 0, 0),
+    (4, "돈이돼지", "기간 래플 응모", 3, "09:00", "출석체크\n래플 응모", 120, False, 20261201, 20261218),
+]
 ms = []
-for i, (pkg, label) in enumerate(apps):
-    ms.append(dict(id="m%d" % i, pkg=pkg, appLabel=label, title="미션 %d" % (i + 1),
-                   type=[0, 1, 3, 2][i], every=60, offset=0, times="08:00, 13:00" if i == 1 else "09:00",
-                   after=60, start=0, end=23 * 60 + 59, enabled=True, main=(i == 0), lastDone=now,
-                   steps="출석체크\n래플 응모" if i == 2 else "", nag=30 if i == 1 else 0, doneMode=-1))
+for i, (a, label, title, typ, times, steps, nag, main, fd, td) in enumerate(rows):
+    ms.append(dict(id="m%02d" % i, pkg=apps[a], appLabel=label, title=title, type=typ, every=60, offset=0,
+                   times=times, after=60, start=7 * 60, end=23 * 60 + 59, enabled=True, main=main, lastDone=0,
+                   steps=steps, nag=nag, doneMode=-1, fromDay=fd, toDay=td, tpl=True))
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'
