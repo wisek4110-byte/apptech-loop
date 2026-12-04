@@ -27,6 +27,8 @@ public class LaunchActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashLog.install(this);
+        CrashLog.note("알림 팝업 열기");
         Intent in = getIntent();
         String act = in.getAction() == null ? Scheduler.ACT_NEXT : in.getAction();
         List<Mission> list = Store.load(this);

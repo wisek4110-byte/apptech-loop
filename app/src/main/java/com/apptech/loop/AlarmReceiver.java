@@ -8,6 +8,8 @@ import android.content.Intent;
 public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
+        CrashLog.install(c);
+        CrashLog.note("알람 받음 " + i.getAction());
         String a = i.getAction() == null ? "" : i.getAction();
         if (Scheduler.ACT_SKIP.equals(a)) {
             String id = i.getStringExtra(Scheduler.EXTRA_ID);

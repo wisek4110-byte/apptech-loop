@@ -39,6 +39,8 @@ public class EditActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashLog.install(this);
+        CrashLog.note("미션 편집 열기");
         String id = getIntent().getStringExtra(Scheduler.EXTRA_ID);
         List<Mission> list = Store.load(this);
         m = id == null ? null : Store.find(list, id);

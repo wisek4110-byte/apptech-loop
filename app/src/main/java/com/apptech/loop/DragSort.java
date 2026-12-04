@@ -53,6 +53,7 @@ public class DragSort {
                         moved = false;
                         active = true;
                         activeAt = System.currentTimeMillis();
+                        CrashLog.note("끌기 시작");
                         list.requestDisallowInterceptTouchEvent(true); // 위쪽 스크롤이 터치를 뺏지 않게
                         row.setElevation(Ui.dp(row.getContext(), 8));
                         row.setAlpha(0.92f);
@@ -90,6 +91,7 @@ public class DragSort {
                         row.setAlpha(1f);
                         active = false;
                         list.requestDisallowInterceptTouchEvent(false);
+                        CrashLog.note("끌기 놓음 (옮김=" + moved + ")");
                         if (moved && dropped != null) {
                             // 순서는 지금 읽어 두고, 저장·다시 그리기는 터치 처리가 끝난 뒤에 한다.
                             // (터치를 처리하는 도중에 화면을 지우면 안드로이드가 튕긴다)
@@ -98,7 +100,8 @@ public class DragSort {
                             MAIN.post(() -> {
                                 try {
                                     dropped.on(tags);
-                                } catch (Exception ignored) {
+                                } catch (Throwable e) {
+                                    CrashLog.note("놓은 뒤 처리 실패: " + e);
                                 }
                             });
                         }

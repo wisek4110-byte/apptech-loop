@@ -34,6 +34,16 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private LinearLayout root;
     private final Handler h = new Handler(Looper.getMainLooper());
+    /** 순서를 바꾼 뒤 한 번 다시 그리기 (오류가 나도 앱이 꺼지지 않게). */
+    private final Runnable redraw = () -> {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            render();
+        } catch (Throwable e) {
+            CrashLog.note("다시 그리기 실패: " + e);
+        }
+    };
+
     private final Runnable tick = new Runnable() {
         public void run() {
             render();
@@ -44,6 +54,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashLog.install(this);
+        CrashLog.note("첫 화면 열기");
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Ui.bg(this));
         sv.setFillViewport(true);
@@ -118,6 +130,7 @@ public class MainActivity extends Activity {
     private void render() {
         if (DragSort.busy()) return; // 끄는 중에는 다시 그리지 않음
         final Context c = this;
+        CrashLog.note("첫 화면 그리기");
         root.removeAllViews();
         final List<Mission> list = Store.load(c);
         long now = System.currentTimeMillis();
@@ -125,6 +138,36 @@ public class MainActivity extends Activity {
         final Mission main = Store.mainMission(list);
 
         root.addView(Ui.text(c, "앱테크 루프", 28, true, Ui.ink(c)));
+
+        // ---- 지난번에 앱이 꺼졌으면 오류 내용 보여 주기 ----
+        final String crash = CrashLog.read(c);
+        if (crash != null) {
+            LinearLayout cb = Ui.cardBox(c, Ui.card(c));
+            cb.addView(Ui.text(c, "지난번에 앱이 갑자기 꺼졌어요", 17, true, 0xFFD9480F));
+            cb.addView(Ui.text(c, "아래 '복사'를 눌러 내용을 보내 주시면 원인을 찾아 고칠게요.", 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 4));
+            String[] lines = crash.split("\n");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(lines.length, 18); i++) sb.append(lines[i]).append('\n');
+            android.widget.TextView tv = Ui.text(c, sb.toString().trim(), 11, false, Ui.ink(c));
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setTextIsSelectable(true);
+            cb.addView(tv, Ui.lp(c, -1, -2, 8));
+            LinearLayout br = Ui.row(c);
+            Button copy = Ui.button(c, "복사", true);
+            copy.setOnClickListener(v -> {
+                android.content.ClipboardManager cm = c.getSystemService(android.content.ClipboardManager.class);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("앱테크 루프 오류", crash));
+                android.widget.Toast.makeText(c, "복사했어요. 대화창에 붙여 넣어 주세요.", android.widget.Toast.LENGTH_SHORT).show();
+            });
+            br.addView(copy, Ui.weight(c, 0));
+            Button clr = Ui.button(c, "지우기", false);
+            clr.setOnClickListener(v -> { CrashLog.clear(c); render(); });
+            LinearLayout.LayoutParams clp = Ui.weight(c, 0);
+            clp.leftMargin = Ui.dp(c, 8);
+            br.addView(clr, clp);
+            cb.addView(br, Ui.lp(c, -1, -2, 10));
+            root.addView(cb, Ui.lp(c, -1, -2, 12));
+        }
         long next = Store.prefs(c).getLong("nextAlarm", -1);
         root.addView(Ui.text(c, next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음", 14, false, Ui.mute(c)),
                 Ui.lp(c, -1, -2, 4));
@@ -250,9 +293,12 @@ public class MainActivity extends Activity {
             DragSort.attach(mlist, r, hd, tags -> {
                 List<String> ids = new ArrayList<>();
                 for (Object t : tags) if (t instanceof String) ids.add((String) t);
+                CrashLog.note("순서 바꿈 저장 " + ids.size() + "개");
                 Store.reorder(c, ids);
                 Scheduler.refresh(c, false);
-                if (!isFinishing()) render();
+                // 목록은 이미 새 순서로 보이고 있으니, 화면 전체 다시 그리기는 조금 뒤에 한 번만
+                h.removeCallbacks(redraw);
+                h.postDelayed(redraw, 400);
             });
             r.addView(Ui.iconView(c, m.pkg, 40));
             LinearLayout tx = Ui.col(c);
