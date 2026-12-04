@@ -100,8 +100,8 @@ public class DragSort {
                             MAIN.post(() -> {
                                 try {
                                     dropped.on(tags);
-                                } catch (Throwable e) {
-                                    CrashLog.note("놓은 뒤 처리 실패: " + e);
+                                } catch (Throwable err) {
+                                    CrashLog.note("놓은 뒤 처리 실패: " + err);
                                 }
                             });
                         }
