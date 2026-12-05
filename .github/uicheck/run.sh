@@ -59,8 +59,9 @@ adb exec-out screencap -p > $OUT/after1.png
 # 맨 위로 올려서 카드 버튼 눌러 보기
 for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 85 / 100)) 200; done
 sleep 1
-tap() { # 글자가 $1 로 시작하는 버튼 누르기 (안 보이면 아래로 스크롤하며 찾기)
-  for k in 1 2 3 4 5 6 7 8; do
+tap() { # 글자가 $1 로 시작하는 버튼 누르기 (맨 위부터 아래로 스크롤하며 찾기)
+  for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 85 / 100)) 150; done
+  for k in 1 2 3 4 5 6 7 8 9 10 11 12; do
     dump t
     P=$(python3 .github/uicheck/find.py $OUT/t.xml "$1")
     if [ -n "$P" ]; then read X Y <<< "$P"; echo "== 누름: $1 ($X,$Y)"; adb shell input tap $X $Y; sleep 2; echo "pid: $(alive)"; return; fi

@@ -20,7 +20,7 @@ rows = [
 ms = []
 for i, (a, label, title, typ, times, steps, nag, main, fd, td) in enumerate(rows):
     ms.append(dict(id="m%02d" % i, pkg=apps[a], appLabel=label, title=title, type=typ, every=60, offset=0,
-                   times=times, after=60, start=7 * 60, end=23 * 60 + 59, enabled=True, main=main, lastDone=0,
+                   times=times, after=60, start=0, end=23 * 60 + 59, enabled=True, main=main, lastDone=0,
                    steps=steps, nag=nag, doneMode=-1, fromDay=fd, toDay=td, tpl=True))
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
