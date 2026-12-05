@@ -23,6 +23,7 @@ public class LaunchActivity extends Activity {
     private FrameLayout dim;
     private String tapDoneId;   // 알림을 눌러서 바로 완료 처리한 미션
     private String justDone;    // 이 팝업에서 방금 완료 처리한 미션 이름 (되돌리기용)
+    private final java.util.Set<String> skipped = new java.util.HashSet<>(); // 이 팝업에서 '나중에'로 넘긴 미션
 
     @Override
     protected void onCreate(Bundle b) {
@@ -157,28 +158,63 @@ public class LaunchActivity extends Activity {
             later.setTextColor(Color.WHITE);
             later.setOnClickListener(v -> close());
             col.addView(later, Ui.lp(this, -1, -2, 8));
-        } else if (q.isEmpty()) {
-            LinearLayout box = Ui.cardBox(this, glass(Ui.card(this)));
-            box.addView(Ui.text(this, "지금 할 일은 다 끝났어요", 18, true, Ui.ink(this)));
-            if (main != null) {
-                Button bm = Ui.gold(this, "▶  메인으로 · " + main.appLabel);
-                bm.setOnClickListener(v -> go(main, false));
-                box.addView(bm, Ui.lp(this, -1, -2, 12));
-            }
-            Button close = Ui.button(this, "닫기", false);
-            close.setOnClickListener(v -> close());
-            box.addView(close, Ui.lp(this, -1, -2, 8));
-            col.addView(box);
         } else {
-            col.addView(Ui.text(this, q.size() == 1 ? "이번에 할 것" : "이번에 할 것 · 뒤에 " + (q.size() - 1) + "개 더",
-                    15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
-            Mission first = q.get(0);
-            col.addView(Cards.build(this, first, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
-            Button later = Ui.button(this, "나중에", false);
-            later.setBackground(Ui.round(this, 0x33FFFFFF, 0, 12));
-            later.setTextColor(Color.WHITE);
-            later.setOnClickListener(v -> close());
-            col.addView(later, Ui.lp(this, -1, -2, 10));
+            // 이번에 보여 줄 미션: 이 팝업에서 '나중에'로 넘기지 않은 것 중 첫 번째
+            Mission cur = null;
+            int rest = 0;
+            for (Mission m : q) {
+                if (skipped.contains(m.id)) continue;
+                if (cur == null) cur = m; else rest++;
+            }
+            if (cur == null) {
+                LinearLayout box = Ui.cardBox(this, glass(Ui.card(this)));
+                if (q.isEmpty()) {
+                    box.addView(Ui.text(this, "지금 할 일은 다 끝났어요 👍", 18, true, Ui.ink(this)));
+                } else {
+                    box.addView(Ui.text(this, "남은 " + q.size() + "개는 나중에 할게요", 18, true, Ui.ink(this)));
+                    StringBuilder nb = new StringBuilder();
+                    for (Mission m : q) nb.append("· ").append(m.name()).append('\n');
+                    box.addView(Ui.text(this, nb.toString().trim(), 14, false, Ui.mute(this)), Ui.lp(this, -1, -2, 6));
+                    box.addView(Ui.text(this, "다음 알림 때 이 순서대로 다시 보여 드려요.", 13, false, Ui.mute(this)), Ui.lp(this, -1, -2, 8));
+                }
+                if (main != null) {
+                    Button bm = Ui.gold(this, "▶  메인으로 · " + main.appLabel);
+                    bm.setOnClickListener(v -> go(main, false));
+                    box.addView(bm, Ui.lp(this, -1, -2, 12));
+                }
+                Button close = Ui.button(this, "닫기", false);
+                close.setOnClickListener(v -> close());
+                box.addView(close, Ui.lp(this, -1, -2, 8));
+                col.addView(box);
+            } else {
+                final Mission show = cur;
+                final boolean hasNext = rest > 0;
+                col.addView(Ui.text(this, "이번에 할 것" + (hasNext ? " · 뒤에 " + rest + "개 더" : ""),
+                        15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
+                col.addView(Cards.build(this, show, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
+
+                // 나중에: 이 미션은 뒤로 보내고 다음 미션을 보여 준다 (체크한 것은 그대로, 남은 것만 다음에 나옴)
+                List<String> st = show.stepList();
+                int left = show.stepsLeft(now);
+                boolean partial = st.size() >= 2 && left > 0 && left < st.size();
+                String lt = (partial ? "나머지는 나중에" : "나중에") + (hasNext ? " · 다음 미션 ▶" : " · 닫기");
+                Button later = Ui.button(this, lt, false);
+                later.setBackground(Ui.round(this, 0x44FFFFFF, 0, 12));
+                later.setTextColor(Color.WHITE);
+                later.setOnClickListener(v -> {
+                    Scheduler.later(this, show.id);
+                    skipped.add(show.id);
+                    if (hasNext) render(); else close();
+                });
+                col.addView(later, Ui.lp(this, -1, -2, 10));
+                if (hasNext) {
+                    Button close = Ui.button(this, "닫기", false);
+                    close.setBackground(null);
+                    close.setTextColor(0xCCFFFFFF);
+                    close.setOnClickListener(v -> close());
+                    col.addView(close, Ui.lp(this, -1, Ui.dp(this, 44), 2));
+                }
+            }
         }
 
         ScrollView sv = new ScrollView(this);

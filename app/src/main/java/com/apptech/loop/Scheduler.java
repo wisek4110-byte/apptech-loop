@@ -180,7 +180,7 @@ public class Scheduler {
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setShowWhen(true);
         Intent skip = new Intent(c, AlarmReceiver.class).setAction(ACT_SKIP).putExtra(EXTRA_ID, first.id);
-        b.addAction(new Notification.Action.Builder(null, first.stepList().isEmpty() ? "건너뛰기" : "다 했어요",
+        b.addAction(new Notification.Action.Builder(null, first.stepList().isEmpty() ? "했어요 ✓" : "다 했어요 ✓",
                 PendingIntent.getBroadcast(c, 11, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         if (main != null && !main.id.equals(first.id)) {
             b.addAction(new Notification.Action.Builder(null, "메인: " + main.appLabel,
@@ -236,6 +236,29 @@ public class Scheduler {
             refresh(c, false);
         }
         return ok;
+    }
+
+    /** '나중에': 이번 회차를 뒤로 보낸다 (완료는 아님). */
+    public static void later(Context c, String id) {
+        List<Mission> list = Store.load(c);
+        Mission m = Store.find(list, id);
+        if (m == null) return;
+        m.laterAt = System.currentTimeMillis();
+        Store.save(c, list);
+        CrashLog.note("나중에: " + m.name());
+        refresh(c, false);
+    }
+
+    /** 다음 회차를 미리 완료 (되돌리기 가능). */
+    public static void preDone(Context c, String id) {
+        List<Mission> list = Store.load(c);
+        Mission m = Store.find(list, id);
+        if (m == null) return;
+        Store.keepUndo(c, m);
+        m.preDone(System.currentTimeMillis());
+        Store.save(c, list);
+        CrashLog.note("미리 완료: " + m.name());
+        refresh(c, false);
     }
 
     public static void markDone(Context c, String id) {

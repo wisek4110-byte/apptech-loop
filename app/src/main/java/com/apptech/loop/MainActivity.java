@@ -96,6 +96,16 @@ public class MainActivity extends Activity {
         return (same ? today : other).format(d);
     }
 
+    /** "40분 뒤", "2시간 10분 뒤", "내일". */
+    static String untilText(long ms) {
+        long min = Math.max(0, (ms + 59_999L) / 60_000L);
+        if (min < 1) return "곧";
+        if (min < 60) return min + "분 뒤";
+        if (min >= 24 * 60) return (min / (24 * 60)) + "일 뒤";
+        long h = min / 60, mm = min % 60;
+        return h + "시간" + (mm > 0 ? " " + mm + "분" : "") + " 뒤";
+    }
+
     /** 알림을 얼마 동안 끌지 고르는 창. */
     private void askMute() {
         final Context c = this;
@@ -211,6 +221,8 @@ public class MainActivity extends Activity {
             public void open(Mission m) { Scheduler.open(c, m, true); }
             public void done(Mission m) { Scheduler.markDone(c, m.id); render(); }
             public void changed() { render(); }
+            public boolean canLater() { return true; }
+            public void later(Mission m) { Scheduler.later(c, m.id); render(); }
         };
         if (q.isEmpty()) {
             LinearLayout none = Ui.cardBox(c, Ui.card(c));
@@ -232,7 +244,7 @@ public class MainActivity extends Activity {
                 bm.setOnClickListener(v -> Scheduler.open(c, main, false));
                 root.addView(bm, Ui.lp(c, -1, -2, 10));
             }
-            root.addView(Ui.text(c, "언제 '했다'로 칠지는 미션마다 정할 수 있어요 (알림 누르면 / 앱 열면 / 직접 체크). 잘못 완료되면 '되돌리기'.", 13, false, Ui.mute(c)),
+            root.addView(Ui.text(c, "체크하면 완료 · '나중에'는 맨 뒤로 · 잘못 눌렀으면 위의 '되돌리기'", 13, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 8));
         }
 
@@ -250,19 +262,37 @@ public class MainActivity extends Activity {
         }
         Collections.sort(up, (a, bb) -> Long.compare(a[0], bb[0]));
         if (!up.isEmpty()) {
-            root.addView(Ui.text(c, "다음 알림 (미션별 다음 한 번)", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 26));
+            root.addView(Ui.text(c, "다음 알림", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 26));
             LinearLayout box = Ui.cardBox(c, Ui.card(c));
             for (int i = 0; i < Math.min(8, up.size()); i++) {
-                Mission m = list.get((int) up.get(i)[1]);
+                final Mission m = list.get((int) up.get(i)[1]);
+                long at = up.get(i)[0];
+                boolean pre = m.preDoneFor(at);
                 LinearLayout r = Ui.row(c);
-                TextView tm = Ui.text(c, clock(up.get(i)[0]), 17, true, Ui.ink(c));
-                tm.setMinWidth(Ui.dp(c, 92));
-                r.addView(tm);
+                r.setMinimumHeight(Ui.dp(c, 44));
+                LinearLayout tc = Ui.col(c);
+                TextView tm = Ui.text(c, clock(at), 17, true, pre ? Ui.mute(c) : Ui.ink(c));
+                tc.addView(tm);
+                tc.addView(Ui.text(c, untilText(at - now), 12, false, Ui.mute(c)));
+                tc.setMinimumWidth(Ui.dp(c, 84));
+                r.addView(tc);
                 r.addView(Ui.iconView(c, m.pkg, 24));
-                r.addView(Ui.text(c, m.name(), 15, false, Ui.ink(c)), Ui.weight(c, 8));
-                box.addView(r, Ui.lp(c, -1, -2, i == 0 ? 0 : 10));
+                r.addView(Ui.text(c, m.name(), 15, false, pre ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 8));
+                if (pre) {
+                    r.addView(Ui.text(c, "✓ 미리 함", 13, true, Ui.mute(c)));
+                } else if (m.canPreDone() && !m.isDue(now)) {
+                    // 출석처럼 알림 전에 이미 했으면 미리 완료 → 그 시각에 안 울림
+                    Button pb = Ui.button(c, "미리 ✓", false);
+                    pb.setTextSize(13);
+                    pb.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+                    pb.setOnClickListener(v -> { Scheduler.preDone(c, m.id); render(); });
+                    r.addView(pb, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(c, 40)));
+                }
+                box.addView(r, Ui.lp(c, -1, -2, i == 0 ? 0 : 6));
             }
             root.addView(box, Ui.lp(c, -1, -2, 8));
+            root.addView(Ui.text(c, "'미리 ✓'는 알림 전에 이미 한 것(출석 등)을 끝내 두는 버튼이에요. 그 시각에 안 울려요.", 12, false, Ui.mute(c)),
+                    Ui.lp(c, -1, -2, 6));
         }
 
         // ---- 등록한 미션 ----
@@ -310,6 +340,11 @@ public class MainActivity extends Activity {
             if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
             String per = m.periodText(now);
             if (!per.isEmpty()) sub += " · 기간 " + per;
+            if (m.enabled && m.isDue(now)) sub = "● 지금 할 차례 · " + sub;
+            else if (m.enabled && m.type == Mission.AFTER && m.lastDone > 0) {
+                long nx = m.nextAfter(now);
+                if (nx > 0) sub = "다음 " + clock(nx) + " · " + sub;
+            }
             if (c.getPackageManager().getLaunchIntentForPackage(m.pkg) == null) sub = "앱을 찾을 수 없음 — 눌러서 다시 고르기";
             tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
             r.addView(tx, Ui.weight(c, 12));

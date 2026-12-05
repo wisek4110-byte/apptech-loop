@@ -56,6 +56,26 @@ adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 300; sleep 1
 drag "아래쪽 1→2" 1 2
 drag "아래쪽 2→1" 2 1
 adb exec-out screencap -p > $OUT/after1.png
+# 맨 위로 올려서 카드 버튼 눌러 보기
+for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 85 / 100)) 200; done
+sleep 1
+tap() { # 글자가 $1 로 시작하는 버튼 누르기 (안 보이면 아래로 스크롤하며 찾기)
+  for k in 1 2 3 4 5 6 7 8; do
+    dump t
+    P=$(python3 .github/uicheck/find.py $OUT/t.xml "$1")
+    if [ -n "$P" ]; then read X Y <<< "$P"; echo "== 누름: $1 ($X,$Y)"; adb shell input tap $X $Y; sleep 2; echo "pid: $(alive)"; return; fi
+    adb shell input swipe $CX $((H * 70 / 100)) $CX $((H * 40 / 100)) 300; sleep 1
+  done
+  echo "못 찾음: $1"
+}
+tap "나중에"
+tap "나중에"
+tap "머니사다리"
+tap "나머지는 나중에"
+tap "냉장고 선물 했어요"
+tap "미리 ✓"
+tap "되돌리기"
+tap "+1"
 echo "== 30초 대기 (주기적 다시 그리기)"
 sleep 35; echo "pid after wait: $(alive)"
 adb exec-out screencap -p > $OUT/after2.png

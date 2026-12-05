@@ -57,6 +57,7 @@ public class Store {
                 m.dailyDone = o.optString("dailyDone");
                 m.dailyKey = o.optInt("dailyKey");
                 m.doneMode = o.optInt("doneMode", Mission.DONE_AUTO);
+                m.laterAt = o.optLong("laterAt");
                 m.fromDay = o.optInt("fromDay");
                 m.toDay = o.optInt("toDay");
                 out.add(m);
@@ -82,7 +83,8 @@ public class Store {
                         .put("steps", m.steps).put("stepsDone", m.stepsDone).put("stepsKey", m.stepsKey)
                         .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl)
                         .put("dailyDone", m.dailyDone).put("dailyKey", m.dailyKey)
-                        .put("doneMode", m.doneMode).put("fromDay", m.fromDay).put("toDay", m.toDay);
+                        .put("doneMode", m.doneMode).put("fromDay", m.fromDay).put("toDay", m.toDay)
+                        .put("laterAt", m.laterAt);
                 a.put(o);
             }
         } catch (Exception ignored) {
@@ -143,10 +145,13 @@ public class Store {
         List<Mission> q = new ArrayList<>();
         for (Mission m : list) if (m.isDue(now)) q.add(m);
         Collections.sort(q, (a, b) -> {
-            // 이번 회차에 이미 열어 본 미션은 뒤로 (체크만 남은 상태)
-            boolean oa = a.lastOpen > 0 && a.lastOpen >= a.dueSince(now);
-            boolean ob = b.lastOpen > 0 && b.lastOpen >= b.dueSince(now);
+            // 이번 회차에 이미 열어 봤거나 '나중에'를 누른 미션은 뒤로, 먼저 미룬 것부터 다시
+            boolean oa = a.deferred(now), ob = b.deferred(now);
             if (oa != ob) return oa ? 1 : -1;
+            if (oa) {
+                int k = Long.compare(a.deferAt(), b.deferAt());
+                if (k != 0) return k;
+            }
             if (!byDue) return Integer.compare(all.indexOf(a), all.indexOf(b));
             long da = a.dueSince(now), db = b.dueSince(now);
             if (da != db) return Long.compare(da, db);

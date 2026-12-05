@@ -41,6 +41,7 @@ public class Mission {
     public long stepsKey = 0;       // 체크한 회차
     public int nag = 0;             // 안 했으면 N분마다 다시 알림 (0 = 끔)
     public long lastOpen = 0;       // 마지막으로 이 앱을 연 시각
+    public long laterAt = 0;        // '나중에'를 누른 시각 (이번 회차는 뒤로 보냄)
     public boolean tpl = false;     // 추천 미션에서 온 것
 
     // 완료 기준: 언제 '했다'로 칠까
@@ -375,6 +376,35 @@ public class Mission {
     }
 
     /** 대기열 정렬용: 언제부터 밀려 있었나. */
+    /** 이번 회차에 이미 열어 봤거나 '나중에'를 눌러서 뒤로 보낸 미션인가. */
+    public boolean deferred(long now) {
+        long ds = dueSince(now);
+        return (lastOpen > 0 && lastOpen >= ds) || (laterAt > 0 && laterAt >= ds);
+    }
+
+    /** 뒤로 보낸 시각 (먼저 뒤로 보낸 것이 먼저 다시 나온다). */
+    public long deferAt() { return Math.max(lastOpen, laterAt); }
+
+    /** 미리 할 수 있는 미션인가: 하루 한 번·정해진 시각이고 체크 항목이 0~1개. */
+    public boolean canPreDone() {
+        return (type == DAILY || type == TIMES) && stepList().size() <= 1;
+    }
+
+    /** 다음 회차를 미리 완료 처리한다 (출석을 알림 전에 이미 한 경우). 처리한 회차 시각, 못 하면 -1. */
+    public long preDone(long now) {
+        if (type == AFTER) return -1;
+        long n = nextAfter(now);
+        if (n <= 0) return -1;
+        Map<Integer, Integer> all = new HashMap<>();
+        for (int i = 0; i < stepList().size(); i++) all.put(i, stepTarget(i));
+        putCounts(all, n);
+        lastDone = n;
+        return n;
+    }
+
+    /** n 회차를 미리 해 뒀나. */
+    public boolean preDoneFor(long n) { return n > 0 && lastDone >= n; }
+
     public long dueSince(long now) {
         if (type == AFTER) return lastDone == 0 ? 0 : lastDone + Math.max(1, after) * 60_000L;
         return prevAtOrBefore(now);

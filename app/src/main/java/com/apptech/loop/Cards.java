@@ -1,6 +1,8 @@
 package com.apptech.loop;
 
 import android.content.Context;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -14,6 +16,9 @@ public class Cards {
         void open(Mission m);
         void done(Mission m);
         void changed();
+        /** 카드 안에 '나중에' 버튼을 둘지 (팝업은 카드 밖에 따로 둔다). */
+        default boolean canLater() { return false; }
+        default void later(Mission m) { }
     }
 
     /** 이번 회차 설명: "13:00 회차", "1시간마다", "오늘 하루". */
@@ -23,6 +28,17 @@ public class Cards {
         long p = m.prevAtOrBefore(now);
         if (m.type == Mission.TIMES && m.timeList().size() == 1) return "오늘 하루";
         return p > 0 ? MainActivity.clock(p) + " 회차" : "";
+    }
+
+    /** 체크 진행 막대. */
+    static View progress(Context c, int done, int total) {
+        LinearLayout bar = new LinearLayout(c);
+        bar.setBackground(Ui.round(c, Ui.line(c), 0, 4));
+        bar.setWeightSum(Math.max(1, total));
+        View fill = new View(c);
+        fill.setBackground(Ui.round(c, 0xFFE0A800, 0, 4));
+        bar.addView(fill, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Math.max(0, done)));
+        return bar;
     }
 
     public static LinearLayout build(final Context c, final Mission m, final long now, boolean highlight,
@@ -37,16 +53,28 @@ public class Cards {
         String sub = roundText(m, now);
         String per = m.periodText(now);
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
+        if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub += " · 나중에로 미룸";
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
         hr.addView(tx, Ui.weight(c, 10));
         List<String> st = m.stepList();
-        if (!st.isEmpty()) {
-            int left = m.stepsLeft(now);
-            hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 16, true, Ui.ink(c)));
-        }
+        int left = m.stepsLeft(now);
+        if (st.size() >= 2) hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 16, true, Ui.ink(c)));
         box.addView(hr);
+        if (st.size() >= 2) box.addView(progress(c, st.size() - left, st.size()), Ui.lp(c, -1, Ui.dp(c, 6), 10));
 
-        // 남은 항목만 크게, 끝낸 항목은 한 줄로 접는다 (출석처럼 한 번 하면 끝인 것이 다시 안 보이게)
+        // 체크 항목이 없으면 미션 자체를 체크 한 줄로 (출석처럼 이미 했으면 바로 체크)
+        if (st.isEmpty()) {
+            CheckBox cb = new CheckBox(c);
+            String what = (m.title == null || m.title.trim().isEmpty()) ? m.appLabel : m.title.trim();
+            cb.setText(what + " 했어요");
+            cb.setTextSize(16);
+            cb.setTextColor(Ui.ink(c));
+            cb.setMinHeight(Ui.dp(c, 48));
+            cb.setOnCheckedChangeListener((v, on) -> { if (on) act.done(m); });
+            box.addView(cb, Ui.lp(c, -1, -2, 8));
+        }
+
+        // 남은 항목만 크게, 한 항목은 한 줄로 접는다 (다시 왔을 때 남은 것만 보이게)
         List<String> doneNames = new ArrayList<>();
         boolean firstRow = true;
         for (int i = 0; i < st.size(); i++) {
@@ -74,36 +102,48 @@ public class Cards {
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(Ui.dp(c, 104), Ui.dp(c, 44));
                 pp.leftMargin = Ui.dp(c, 6);
                 cr.addView(plus, pp);
-                box.addView(cr, Ui.lp(c, -1, -2, firstRow ? 10 : 4));
+                box.addView(cr, Ui.lp(c, -1, -2, firstRow ? 8 : 4));
             } else {
                 CheckBox cb = new CheckBox(c);
                 cb.setText(label);
                 cb.setTextSize(16);
                 cb.setTextColor(Ui.ink(c));
-                cb.setMinHeight(Ui.dp(c, 44));
+                cb.setMinHeight(Ui.dp(c, 48));
                 cb.setOnCheckedChangeListener((v, on) -> change(c, m.id, idx, on ? target : -target, act));
-                box.addView(cb, Ui.lp(c, -1, -2, firstRow ? 10 : 0));
+                box.addView(cb, Ui.lp(c, -1, -2, firstRow ? 6 : 0));
             }
             firstRow = false;
         }
         if (!doneNames.isEmpty()) {
-            StringBuilder b = new StringBuilder("✓ 끝: ");
+            StringBuilder b = new StringBuilder("✓ 한 것: ");
             for (int i = 0; i < doneNames.size(); i++) b.append(i == 0 ? "" : ", ").append(doneNames.get(i));
-            box.addView(Ui.text(c, b.toString(), 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 8));
+            box.addView(Ui.text(c, b.toString(), 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 6));
         }
 
-        // 버튼
+        // 버튼: 열기 (+ 항목이 2개 이상이면 '다 했어요')
         LinearLayout br = Ui.row(c);
         Button o = highlight ? Ui.gold(c, "▶  " + m.appLabel + " 열기") : Ui.button(c, m.appLabel + " 열기", true);
         o.setOnClickListener(v -> act.open(m));
         br.addView(o, Ui.weight(c, 0));
-        Button d = Ui.button(c, st.isEmpty() ? "건너뛰기" : "다 했어요", false);
-        d.setOnClickListener(v -> act.done(m));
-        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                highlight ? Ui.dp(c, 60) : LinearLayout.LayoutParams.WRAP_CONTENT);
-        dp.leftMargin = Ui.dp(c, 8);
-        br.addView(d, dp);
+        if (st.size() >= 2) {
+            Button d = Ui.button(c, "다 했어요", false);
+            d.setOnClickListener(v -> act.done(m));
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    highlight ? Ui.dp(c, 60) : LinearLayout.LayoutParams.WRAP_CONTENT);
+            dp.leftMargin = Ui.dp(c, 8);
+            br.addView(d, dp);
+        }
         box.addView(br, Ui.lp(c, -1, -2, 12));
+
+        if (act.canLater()) {
+            Button later = Ui.button(c, left > 0 && left < st.size() ? "나머지는 나중에 ↓" : "나중에 ↓ 뒤로 보내기", false);
+            later.setTextSize(14);
+            later.setTextColor(Ui.mute(c));
+            later.setBackground(null);
+            later.setGravity(Gravity.CENTER);
+            later.setOnClickListener(v -> act.later(m));
+            box.addView(later, Ui.lp(c, -1, Ui.dp(c, 44), 2));
+        }
         return box;
     }
 
