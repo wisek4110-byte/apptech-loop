@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 테스트용(debug) 빌드에서만: 에뮬레이터 점검이 팝업·편집 화면을 바로 열 수 있게 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity android:name=".EditActivity" android:exported="true" tools:replace="android:exported" />
+        <activity android:name=".LaunchActivity" android:exported="true" tools:replace="android:exported" />
+    </application>
+</manifest>
