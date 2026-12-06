@@ -141,9 +141,9 @@ public class EditActivity extends Activity {
         Button saveBar = Ui.button(c, "저장", true);
         saveBar.setTextSize(17);
         saveBar.setOnClickListener(v -> save());
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ui.dp(c, 52), 1f);
-        sp.leftMargin = Ui.dp(c, 8);
-        bar.addView(saveBar, sp);
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(0, Ui.dp(c, 52), 1f);
+        sbp.leftMargin = Ui.dp(c, 8);
+        bar.addView(saveBar, sbp);
         frame.addView(bar);
         setContentView(frame);
         getWindow().setStatusBarColor(Ui.bg(c));
