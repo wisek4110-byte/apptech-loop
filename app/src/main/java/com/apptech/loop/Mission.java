@@ -286,11 +286,11 @@ public class Mission {
     List<Integer> slotsOfDay() {
         List<Integer> out = new ArrayList<>();
         if (type == TIMES) {
-            for (int t : timeList()) if (inWindow(t)) out.add(t);
+            // 직접 고른 시각은 활동 시간과 상관없이 그대로 (06:00을 골랐는데 활동 시간 07:00 때문에 안 울리면 안 되니까)
+            out.addAll(timeList());
         } else if (type == DAILY) {
             List<Integer> tl = timeList();
-            int t = tl.isEmpty() ? start : tl.get(0);
-            if (inWindow(t)) out.add(t);
+            out.add(tl.isEmpty() ? start : tl.get(0));
         } else if (type == EVERY) {
             int n = Math.max(5, every);
             int off = ((offset % n) + n) % n;
@@ -372,10 +372,11 @@ public class Mission {
             return lastDone == 0 || now >= lastDone + Math.max(1, after) * 60_000L;
         }
         long prev = prevAtOrBefore(now);
-        return prev > 0 && prev > lastDone && inPeriod(prev);
+        if (prev <= 0 || prev <= lastDone || !inPeriod(prev)) return false;
+        // 지난 회차는 그날 자정까지만 (하루 한 번·놓친 시각이 다음 날까지 남지 않게). 활동 시간이 자정을 넘기면 예외.
+        return day(prev) == day(now) || start > end;
     }
 
-    /** 대기열 정렬용: 언제부터 밀려 있었나. */
     /** 이번 회차에 이미 열어 봤거나 '나중에'를 눌러서 뒤로 보낸 미션인가. */
     public boolean deferred(long now) {
         long ds = dueSince(now);

@@ -128,7 +128,24 @@ public class EditActivity extends Activity {
         int p = Ui.dp(c, 18);
         root.setPadding(p, Ui.dp(c, 24), p, Ui.dp(c, 40));
         sv.addView(root);
-        setContentView(sv);
+        LinearLayout frame = Ui.col(c);
+        frame.setBackgroundColor(Ui.bg(c));
+        frame.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout bar = Ui.row(c);
+        bar.setBackgroundColor(Ui.card(c));
+        int bp = Ui.dp(c, 12);
+        bar.setPadding(bp, Ui.dp(c, 8), bp, Ui.dp(c, 8));
+        Button cancel = Ui.button(c, "취소", false);
+        cancel.setOnClickListener(v -> finish());
+        bar.addView(cancel, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(c, 52)));
+        Button saveBar = Ui.button(c, "저장", true);
+        saveBar.setTextSize(17);
+        saveBar.setOnClickListener(v -> save());
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ui.dp(c, 52), 1f);
+        sp.leftMargin = Ui.dp(c, 8);
+        bar.addView(saveBar, sp);
+        frame.addView(bar);
+        setContentView(frame);
         getWindow().setStatusBarColor(Ui.bg(c));
 
         root.addView(Ui.text(c, isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
@@ -287,7 +304,8 @@ public class EditActivity extends Activity {
         root.addView(nagBtn, Ui.lp(c, -1, -2, 6));
         root.addView(hint("빼먹으면 안 되는 루틴은 30분이나 60분으로. 완료할 때까지 그 간격으로 다시 울려요."));
 
-        root.addView(label("활동 시간 (이 시간 밖에는 안 울림)"));
+        root.addView(label("활동 시간"));
+        root.addView(hint("매시 정각·쿨타임 알림과 '다시 알림'은 이 시간 안에서만 울려요. 정해진 시각·하루 한 번은 고른 시각에 그대로 울려요."));
         LinearLayout se = Ui.row(c);
         startBtn = valueBtn();
         startBtn.setOnClickListener(v -> Pickers.time(c, "활동 시작", vStart, nv -> { vStart = nv; refreshValues(); }));
@@ -339,10 +357,6 @@ public class EditActivity extends Activity {
         root.addView(addStep, Ui.lp(c, -1, -2, 6));
         root.addView(hint("첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시, 시각 미션은 그 시각마다) 새로 시작해요. 다 채워야 완료예요."));
 
-        Button save = Ui.button(c, "저장", true);
-        save.setOnClickListener(v -> save());
-        root.addView(save, Ui.lp(c, -1, -2, 24));
-
         if (!isNew) {
             Button del = Ui.button(c, "삭제", false);
             del.setTextColor(0xFFD9480F);
@@ -355,7 +369,7 @@ public class EditActivity extends Activity {
                         Scheduler.refresh(c, false);
                         finish();
                     }).setNegativeButton("취소", null).show());
-            root.addView(del, Ui.lp(c, -1, -2, 10));
+            root.addView(del, Ui.lp(c, -1, -2, 28));
         }
 
         kind.setOnCheckedChangeListener((g, id) -> showKind());

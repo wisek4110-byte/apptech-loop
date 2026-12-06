@@ -51,7 +51,7 @@ public class LaunchActivity extends Activity {
         }
 
         // '알림 누르면 완료' 미션은 누른 순간 완료로 기록 (자동으로 뜬 팝업은 제외)
-        if (!in.getBooleanExtra("auto", false)) {
+        if (b == null && !in.getBooleanExtra("auto", false)) {
             long now = System.currentTimeMillis();
             List<Mission> q = Store.queue(this, list, now);
             if (!q.isEmpty() && q.get(0).doneModeEff() == Mission.DONE_TAP) {
@@ -65,7 +65,7 @@ public class LaunchActivity extends Activity {
         }
 
         dim = new FrameLayout(this);
-        dim.setBackgroundColor(0x99000000);
+        dim.setBackgroundColor(0xD9000000);
         dim.setOnClickListener(v -> close());
         setContentView(dim);
         render();
@@ -87,7 +87,7 @@ public class LaunchActivity extends Activity {
     }
 
     private int glass(int color) {
-        return (color & 0x00FFFFFF) | 0xF0000000; // 살짝 비치는 카드
+        return (color & 0x00FFFFFF) | 0xF7000000; // 아주 살짝 비치는 카드
     }
 
     /** 팝업 내용: 지금 차례 미션 카드 한 장 + 남은 개수. */
@@ -199,8 +199,7 @@ public class LaunchActivity extends Activity {
                 boolean partial = st.size() >= 2 && left > 0 && left < st.size();
                 String lt = (partial ? "나머지는 나중에" : "나중에") + (hasNext ? " · 다음 미션 ▶" : " · 닫기");
                 Button later = Ui.button(this, lt, false);
-                later.setBackground(Ui.round(this, 0x44FFFFFF, 0, 12));
-                later.setTextColor(Color.WHITE);
+                later.setTextSize(16);
                 later.setOnClickListener(v -> {
                     Scheduler.later(this, show.id);
                     skipped.add(show.id);
@@ -209,8 +208,8 @@ public class LaunchActivity extends Activity {
                 col.addView(later, Ui.lp(this, -1, -2, 10));
                 if (hasNext) {
                     Button close = Ui.button(this, "닫기", false);
-                    close.setBackground(null);
-                    close.setTextColor(0xCCFFFFFF);
+                    close.setBackground(Ui.press(this, Ui.round(this, 0x00000000, 0x66FFFFFF, 12)));
+                    close.setTextColor(Color.WHITE);
                     close.setOnClickListener(v -> close());
                     col.addView(close, Ui.lp(this, -1, Ui.dp(this, 44), 2));
                 }

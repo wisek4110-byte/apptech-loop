@@ -82,6 +82,13 @@ public class Scheduler {
         }
         long mu = muteUntil(c);
         if (mu > 0 && (best < 0 || mu < best)) best = mu; // 끈 시간이 끝나면 밀린 것 다시 알림
+        // 밀린 미션이 있으면 자정에 한 번 깨워서, 지난 회차를 목록·알림에서 정리한다
+        boolean anyDue = false;
+        for (Mission m : list) if (m.isDue(now)) { anyDue = true; break; }
+        if (anyDue) {
+            long midnight = Mission.dayStart(Mission.day(now)) + 86_400_000L + 30_000L;
+            if (best < 0 || midnight < best) best = midnight;
+        }
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent pi = PendingIntent.getBroadcast(c, 1,
                 new Intent(c, AlarmReceiver.class).setAction(ACT_ALARM),

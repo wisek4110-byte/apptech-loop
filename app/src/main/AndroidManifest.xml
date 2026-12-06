@@ -37,7 +37,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".EditActivity" android:exported="false" />
+        <activity android:name=".EditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".LaunchActivity"

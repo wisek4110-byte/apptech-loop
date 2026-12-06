@@ -33,6 +33,8 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private LinearLayout root;
+    /** 접힌 할 일 중 눌러서 펼친 것 (화면이 너무 길어지지 않게 첫 번째만 기본으로 펼침). */
+    private final java.util.Set<String> expanded = new java.util.HashSet<>();
     private final Handler h = new Handler(Looper.getMainLooper());
     /** 순서를 바꾼 뒤 한 번 다시 그리기 (오류가 나도 앱이 꺼지지 않게). */
     private final Runnable redraw = () -> {
@@ -96,6 +98,36 @@ public class MainActivity extends Activity {
         return (same ? today : other).format(d);
     }
 
+    /** 접힌 할 일 한 줄: 아이콘 · 이름 · 남은 것 · 열기. 누르면 펼쳐진다. */
+    private View compactRow(final Mission m, long now, final Cards.Actions act) {
+        final Context c = this;
+        LinearLayout r = Ui.row(c);
+        r.setBackground(Ui.round(c, Ui.card(c), Ui.line(c), 14));
+        r.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10));
+        r.setMinimumHeight(Ui.dp(c, 56));
+        r.addView(Ui.iconView(c, m.pkg, 30));
+        LinearLayout tx = Ui.col(c);
+        tx.addView(Ui.text(c, m.name(), 15, true, Ui.ink(c)));
+        List<String> rest = m.remaining(now);
+        String sub;
+        if (m.stepList().isEmpty()) sub = Cards.roundText(m, now);
+        else sub = "남은 " + rest.size() + "개 · " + String.join(", ", rest);
+        if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub = "나중에로 미룸 · " + sub;
+        TextView st = Ui.text(c, sub, 12, false, Ui.mute(c));
+        st.setMaxLines(1);
+        st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tx.addView(st);
+        r.addView(tx, Ui.weight(c, 10));
+        Button o = Ui.button(c, "열기", true);
+        o.setTextSize(14);
+        o.setOnClickListener(v -> act.open(m));
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(c, 40));
+        op.leftMargin = Ui.dp(c, 8);
+        r.addView(o, op);
+        r.setOnClickListener(v -> { expanded.add(m.id); render(); });
+        return r;
+    }
+
     /** "40분 뒤", "2시간 10분 뒤", "내일". */
     static String untilText(long ms) {
         long min = Math.max(0, (ms + 59_999L) / 60_000L);
@@ -147,7 +179,16 @@ public class MainActivity extends Activity {
         List<Mission> q = Store.queue(c, list, now);
         final Mission main = Store.mainMission(list);
 
-        root.addView(Ui.text(c, "앱테크 루프", 28, true, Ui.ink(c)));
+        long mu = Scheduler.muteUntil(c);
+        LinearLayout titleRow = Ui.row(c);
+        titleRow.addView(Ui.text(c, "앱테크 루프", 28, true, Ui.ink(c)), Ui.weight(c, 0));
+        Button muteBtn = Ui.button(c, mu > 0 ? "🔕 " + clock(mu) + "까지" : "🔕 알림 끄기", mu > 0);
+        muteBtn.setTextSize(13);
+        muteBtn.setOnClickListener(v -> {
+            if (Scheduler.muteUntil(c) > 0) { Scheduler.setMute(c, 0); render(); } else askMute();
+        });
+        titleRow.addView(muteBtn, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(c, 40)));
+        root.addView(titleRow);
 
         // ---- 지난번에 앱이 꺼졌으면 오류 내용 보여 주기 ----
         final String crash = CrashLog.read(c);
@@ -179,25 +220,10 @@ public class MainActivity extends Activity {
             root.addView(cb, Ui.lp(c, -1, -2, 12));
         }
         long next = Store.prefs(c).getLong("nextAlarm", -1);
-        root.addView(Ui.text(c, next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음", 14, false, Ui.mute(c)),
-                Ui.lp(c, -1, -2, 4));
-
-        // ---- 알림 잠시 끄기 ----
-        long mu = Scheduler.muteUntil(c);
-        if (mu > 0) {
-            LinearLayout mb = Ui.cardBox(c, Ui.card(c));
-            LinearLayout mr = Ui.row(c);
-            mr.addView(Ui.text(c, "🔕 알림 꺼짐 · " + clock(mu) + "까지\n그동안 소리·팝업 없이 목록만 쌓여요", 15, false, Ui.ink(c)), Ui.weight(c, 0));
-            Button on = Ui.button(c, "다시 켜기", true);
-            on.setOnClickListener(v -> { Scheduler.setMute(c, 0); render(); });
-            mr.addView(on);
-            mb.addView(mr);
-            root.addView(mb, Ui.lp(c, -1, -2, 12));
-        } else {
-            Button off = Ui.button(c, "🔕 알림 잠시 끄기", false);
-            off.setOnClickListener(v -> askMute());
-            root.addView(off, Ui.lp(c, -1, -2, 12));
-        }
+        String status = (q.isEmpty() ? "지금 할 일 없음" : "지금 할 일 " + q.size() + "개")
+                + " · " + (next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음");
+        if (mu > 0) status += "\n알림 꺼짐 — " + clock(mu) + "까지 소리·팝업 없이 목록만 쌓여요 (위 버튼으로 다시 켜기)";
+        root.addView(Ui.text(c, status, 14, false, Ui.mute(c)), Ui.lp(c, -1, -2, 4));
 
         // ---- 방금 완료 처리한 것 되돌리기 ----
         String un = Store.undoName(c);
@@ -234,17 +260,21 @@ public class MainActivity extends Activity {
             }
             root.addView(none, Ui.lp(c, -1, -2, 18));
         } else {
-            root.addView(Ui.text(c, "지금 할 일 " + q.size() + "개 · 위에서부터 차례로", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 20));
+            root.addView(Ui.text(c, "지금 할 일 · 위에서부터 차례로", 18, true, Ui.ink(c)), Ui.lp(c, -1, -2, 20));
             for (int i = 0; i < q.size(); i++) {
-                Mission m = q.get(i);
-                root.addView(Cards.build(c, m, now, i == 0, i == 0 ? Ui.goldBg(c) : Ui.card(c), act), Ui.lp(c, -1, -2, i == 0 ? 8 : 10));
+                final Mission m = q.get(i);
+                if (i == 0 || expanded.contains(m.id)) {
+                    root.addView(Cards.build(c, m, now, i == 0, i == 0 ? Ui.goldBg(c) : Ui.card(c), act), Ui.lp(c, -1, -2, i == 0 ? 8 : 8));
+                } else {
+                    root.addView(compactRow(m, now, act), Ui.lp(c, -1, -2, 8));
+                }
             }
             if (main != null && !q.contains(main)) {
                 Button bm = Ui.button(c, "메인으로 돌아가기 · " + main.appLabel, false);
                 bm.setOnClickListener(v -> Scheduler.open(c, main, false));
                 root.addView(bm, Ui.lp(c, -1, -2, 10));
             }
-            root.addView(Ui.text(c, "체크하면 완료 · '나중에'는 맨 뒤로 · 잘못 눌렀으면 위의 '되돌리기'", 13, false, Ui.mute(c)),
+            root.addView(Ui.text(c, "체크하면 완료 · '나중에'는 맨 뒤로 · 접힌 줄은 눌러서 펼치기", 13, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 8));
         }
 
@@ -252,7 +282,7 @@ public class MainActivity extends Activity {
         List<long[]> up = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             Mission m = list.get(i);
-            if (!m.enabled || m.pkg.isEmpty() || (m.type == Mission.AFTER && m.isDue(now))) continue;
+            if (!m.enabled || m.pkg.isEmpty() || m.isDue(now)) continue; // 지금 할 일에 이미 있음
             long t = now;
             for (int k = 0; k < 1; k++) {
                 t = m.nextAfter(t);
@@ -291,7 +321,7 @@ public class MainActivity extends Activity {
                 box.addView(r, Ui.lp(c, -1, -2, i == 0 ? 0 : 6));
             }
             root.addView(box, Ui.lp(c, -1, -2, 8));
-            root.addView(Ui.text(c, "'미리 ✓'는 알림 전에 이미 한 것(출석 등)을 끝내 두는 버튼이에요. 그 시각에 안 울려요.", 12, false, Ui.mute(c)),
+            root.addView(Ui.text(c, "알림 전에 이미 했으면(출석 등) '미리 ✓' — 그 시각에 안 울려요.", 12, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 6));
         }
 
@@ -335,12 +365,12 @@ public class MainActivity extends Activity {
             String nm = m.name() + (m.main ? "  ★메인" : "");
             tx.addView(Ui.text(c, nm, 16, true, m.enabled ? Ui.ink(c) : Ui.mute(c)));
             String sub = m.scheduleText();
-            if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size() + "개";
-            if (m.nag > 0) sub += " · 안 하면 " + m.nag + "분마다 다시";
+            if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size();
+            if (m.nag > 0) sub += " · 다시 " + m.nag + "분";
             if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
             String per = m.periodText(now);
-            if (!per.isEmpty()) sub += " · 기간 " + per;
-            if (m.enabled && m.isDue(now)) sub = "● 지금 할 차례 · " + sub;
+            if (!per.isEmpty()) sub += " · " + per;
+            if (m.enabled && m.isDue(now)) sub = "● 지금 · " + sub;
             else if (m.enabled && m.type == Mission.AFTER && m.lastDone > 0) {
                 long nx = m.nextAfter(now);
                 if (nx > 0) sub = "다음 " + clock(nx) + " · " + sub;
@@ -361,7 +391,8 @@ public class MainActivity extends Activity {
             r.setOnClickListener(v -> startActivity(new Intent(c, EditActivity.class).putExtra(Scheduler.EXTRA_ID, m.id)));
             mlist.addView(r, Ui.lp(c, -1, -2, 8));
         }
-        Button tpl = Ui.button(c, "추천 미션 중 빠진 것 불러오기 (하나머니·카카오페이·네이버페이·영끌)", false);
+        Button tpl = Ui.button(c, "추천 미션 다시 불러오기 (지운 추천 미션도 다시 들어와요)", false);
+        tpl.setTextSize(13);
         tpl.setOnClickListener(v -> {
             List<Mission> l2 = Store.load(c);
             int n = Store.addTemplates(c, l2);
@@ -432,8 +463,8 @@ public class MainActivity extends Activity {
         orr.addView(ord);
         set.addView(orr, Ui.lp(c, -1, -2, 14));
 
-        TextView foot = Ui.text(c, "미션을 열면 그 시각 미션은 완료로 처리돼요. 놓친 미션은 열 때까지 '지금 열 앱'에 남아 있어요.",
-                13, false, Ui.mute(c));
+        TextView foot = Ui.text(c, "언제 '했다'로 칠지는 미션마다 정해요 (기본: 체크 항목 없으면 앱 열면, 있으면 다 체크하면). "
+                + "놓친 미션은 그날 자정까지 '지금 할 일'에 남아 있어요.", 13, false, Ui.mute(c));
         foot.setGravity(Gravity.START);
         root.addView(foot, Ui.lp(c, -1, -2, 18));
     }

@@ -42,6 +42,12 @@ public class Ui {
     public static int line(Context c) { return dark(c) ? 0xFF2C3036 : 0xFFE3E1D9; }
     public static int goldBg(Context c) { return dark(c) ? 0xFF2E2810 : 0xFFFFF4D1; }
 
+    /** 눌렀을 때 물결이 퍼지는 배경. */
+    public static Drawable press(Context c, Drawable content) {
+        int ripple = dark(c) ? 0x33FFFFFF : 0x22000000;
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ripple), content, null);
+    }
+
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
@@ -91,7 +97,7 @@ public class Ui {
         b.setTextSize(15);
         b.setMinHeight(dp(c, 48));
         b.setTextColor(primary ? bg(c) : ink(c));
-        b.setBackground(round(c, primary ? ink(c) : card(c), primary ? 0 : line(c), 12));
+        b.setBackground(press(c, round(c, primary ? ink(c) : card(c), primary ? 0 : line(c), 12)));
         int p = dp(c, 14);
         b.setPadding(p, 0, p, 0);
         b.setStateListAnimator(null);
@@ -100,7 +106,7 @@ public class Ui {
 
     public static Button gold(Context c, String s) {
         Button b = button(c, s, true);
-        b.setBackground(round(c, GOLD, 0, 14));
+        b.setBackground(press(c, round(c, GOLD, 0, 14)));
         b.setTextColor(0xFF1A1400);
         b.setTextSize(17);
         b.setTypeface(Typeface.DEFAULT_BOLD);
