@@ -75,7 +75,11 @@ taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
 clearanr
-scrollshots main 9
+scrollshots main 5
+adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
+scrollshots missions 7
+adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 3
+scrollshots settings 3
 adb shell am start -W -n $PKG/.LaunchActivity -a com.apptech.loop.NEXT >/dev/null; sleep 3
 shot popup_1
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -83,7 +87,10 @@ adb shell am start -W -n $PKG/.EditActivity --es mission_id m00 >/dev/null; slee
 scrollshots edit_hourly 6
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity --es mission_id m11 >/dev/null; sleep 3
-scrollshots edit_urgent 7
+scrollshots edit_urgent 5
+for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 150; done; sleep 1
+taptext "더 보기 설정"; sleep 2
+scrollshots edit_adv 7
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity --es mission_id m14 >/dev/null; sleep 3
 scrollshots edit_raffle 8

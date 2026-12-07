@@ -42,6 +42,9 @@ public class EditActivity extends Activity {
     private Button restartBtn;
     private TextView onceHint;
     private boolean restart;   // 끝낸 '한 번만' 미션을 다시 시작
+    private LinearLayout advBox;  // 더 보기 설정 (접어 둠)
+    private TextView advSum, advArrow;
+    private boolean advOpen;
     private final List<Integer> vTimes = new ArrayList<>();
 
     @Override
@@ -97,12 +100,6 @@ public class EditActivity extends Activity {
         appBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null);
     }
 
-    private TextView label(String s) {
-        TextView t = Ui.text(this, s, 14, true, Ui.ink(this));
-        t.setLayoutParams(Ui.lp(this, -1, -2, 18));
-        return t;
-    }
-
     private TextView hint(String s) {
         return Ui.text(this, s, 13, false, Ui.mute(this));
     }
@@ -136,6 +133,22 @@ public class EditActivity extends Activity {
         boolean daily = kind != null && kind.getCheckedRadioButtonId() - 100 == Mission.DAILY;
         windowBtn.setText(vWindow == 0 ? "마감: " + (daily ? "그날 끝까지" : "다음 회차 전까지") : "마감: 회차 시각부터 " + span(vWindow) + " 안에");
         warnBtn.setText(vWarn == 0 ? "마감 임박 알림 끔" : "마감 " + span(vWarn) + " 전에 한 번 더 알림");
+        // 더 보기 설정: 펼침 상태와, 기본값에서 바꾼 것 한 줄
+        if (advSum != null) {
+            advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
+            advArrow.setText(advOpen ? "▴" : "▾");
+            List<String> on = new ArrayList<>();
+            int kt = kind == null ? m.type : kind.getCheckedRadioButtonId() - 100;
+            if (vMax > 0 && kt != Mission.DAILY && !(onceCb != null && onceCb.isChecked())) on.add("하루 " + vMax + "번");
+            int dm = doneKind == null ? m.doneMode : doneKind.getCheckedRadioButtonId() - 200 - 1;
+            if (dm >= Mission.DONE_TAP && dm <= Mission.DONE_MANUAL) on.add(Mission.doneModeText(dm));
+            if (vStart != 7 * 60 || vEnd != 23 * 60 + 59) on.add("활동 " + Mission.hm(vStart) + "~" + Mission.hm(vEnd));
+            if (link != null && !link.getText().toString().trim().isEmpty()) on.add("링크");
+            if (main != null && main.isChecked()) on.add("메인 앱");
+            advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 완료 기준 · 활동 시간 · 링크 · 메인 앱"
+                    : "바꾼 것: " + String.join(" · ", on));
+            advSum.setTextColor(on.isEmpty() ? Ui.mute(this) : Ui.ink(this));
+        }
         // 정해진 시각 목록
         Collections.sort(vTimes);
         timesList.removeAllViews();
@@ -174,17 +187,47 @@ public class EditActivity extends Activity {
         vTimes.addAll(u);
     }
 
+    /** 구역 카드 (제목이 있으면 맨 위에). root 에 붙여서 돌려준다. */
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout box = Ui.cardBox(this, Ui.card(this));
+        if (title != null) box.addView(Ui.text(this, title, 16, true, Ui.ink(this)));
+        parent.addView(box, Ui.lp(this, -1, -2, 14));
+        return box;
+    }
+
+    /** 카드 안의 작은 제목. */
+    private TextView sub(String s, float topDp) {
+        TextView t = Ui.text(this, s, 14, true, Ui.ink(this));
+        t.setLayoutParams(Ui.lp(this, -1, -2, topDp));
+        return t;
+    }
+
+    /** 켜고 끄는 선택 (켜면 아래에 설명·설정이 펼쳐진다). */
+    private CheckBox option(LinearLayout parent, String text, boolean checked, float topDp) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(text);
+        cb.setTextColor(Ui.ink(this));
+        cb.setTextSize(15);
+        cb.setMinHeight(Ui.dp(this, 44));
+        cb.setChecked(checked);
+        parent.addView(cb, Ui.lp(this, -1, -2, topDp));
+        return cb;
+    }
+
     private void build() {
         final Context c = this;
         ScrollView sv = new ScrollView(c);
         sv.setBackgroundColor(Ui.bg(c));
         root = Ui.col(c);
-        int p = Ui.dp(c, 18);
-        root.setPadding(p, Ui.dp(c, 24), p, Ui.dp(c, 40));
+        int p = Ui.dp(c, 16);
+        root.setPadding(p, Ui.dp(c, 22), p, Ui.dp(c, 40));
         sv.addView(root);
         LinearLayout frame = Ui.col(c);
         frame.setBackgroundColor(Ui.bg(c));
         frame.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        View line = new View(c);
+        line.setBackgroundColor(Ui.line(c));
+        frame.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(c, 1))));
         LinearLayout bar = Ui.row(c);
         bar.setBackgroundColor(Ui.card(c));
         int bp = Ui.dp(c, 12);
@@ -201,12 +244,14 @@ public class EditActivity extends Activity {
         frame.addView(bar);
         setContentView(frame);
         getWindow().setStatusBarColor(Ui.bg(c));
+        getWindow().setNavigationBarColor(Ui.card(c));
 
         root.addView(Ui.text(c, isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
 
         if (isNew) {
-            root.addView(hint("빠르게 채우기 (채운 뒤 아래에서 고칠 수 있어요)"), Ui.lp(c, -1, -2, 12));
-            Button manbo = Ui.button(c, "만보기 — 저녁 " + Store.MANBO_TIME + " 한 번, 안 받으면 30분마다", false);
+            root.addView(hint("빠르게 채우기 — 채운 뒤 아래에서 고칠 수 있어요"), Ui.lp(c, -1, -2, 10));
+            Button manbo = Ui.button(c, "만보기 · 저녁 " + Store.MANBO_TIME + " 한 번", false);
+            manbo.setTextSize(14);
             manbo.setOnClickListener(v -> {
                 if (title.getText().toString().trim().isEmpty()) title.setText("만보기 받기");
                 kind.check(100 + Mission.DAILY);
@@ -216,28 +261,27 @@ public class EditActivity extends Activity {
                 Toast.makeText(c, "돈이돼지처럼 중간 미션이 있으면 아래 체크리스트에 적어 두세요", Toast.LENGTH_LONG).show();
             });
             root.addView(manbo, Ui.lp(c, -1, -2, 6));
-            Button raffle = Ui.button(c, "기간 래플 — 마감 전까지 매일 출석·응모", false);
+            LinearLayout rr = Ui.row(c);
+            Button raffle = Ui.button(c, "기간 래플 · 매일", false);
+            raffle.setTextSize(14);
             raffle.setOnClickListener(v -> fillRaffle(false));
-            root.addView(raffle, Ui.lp(c, -1, -2, 6));
-            Button single = Ui.button(c, "단발 래플 — 마감 전까지 한 번만 응모", false);
+            rr.addView(raffle, Ui.weight(c, 0));
+            Button single = Ui.button(c, "단발 래플 · 한 번", false);
+            single.setTextSize(14);
             single.setOnClickListener(v -> fillRaffle(true));
-            root.addView(single, Ui.lp(c, -1, -2, 6));
+            rr.addView(single, Ui.weight(c, 8));
+            root.addView(rr, Ui.lp(c, -1, -2, 6));
         }
 
-        root.addView(label("열 앱"));
+        // ---- 기본: 앱 · 이름 ----
+        LinearLayout basic = card(root, null);
+        basic.addView(sub("열 앱", 0));
         appBtn = Ui.button(c, m.pkg.isEmpty() ? "앱 고르기…" : m.appLabel, false);
         appBtn.setOnClickListener(v -> Ui.pickApp(c, this::setApp));
-        root.addView(appBtn, Ui.lp(c, -1, -2, 6));
-
-        root.addView(label("미션 이름"));
+        basic.addView(appBtn, Ui.lp(c, -1, -2, 6));
+        basic.addView(sub("미션 이름", 14));
         title = Ui.input(c, m.title, "예: 정각 미션, 냉장고 열기, 습관기록");
-        root.addView(title, Ui.lp(c, -1, -2, 6));
-
-        main = new CheckBox(c);
-        main.setText("메인 앱 (할 일이 없을 때 돌아갈 앱, 하나만)");
-        main.setTextColor(Ui.ink(c));
-        main.setChecked(m.main);
-        root.addView(main, Ui.lp(c, -1, -2, 12));
+        basic.addView(title, Ui.lp(c, -1, -2, 6));
 
         // 지금 값으로 선택 상태 채우기
         vHours = m.every % 60 == 0 ? Math.max(1, m.every / 60) : 1;
@@ -258,12 +302,13 @@ public class EditActivity extends Activity {
         vMax = m.maxPerDay;
         vToday = m.doneToday(System.currentTimeMillis());
 
-        root.addView(label("언제 알릴까요"));
+        // ---- 언제 알릴까요 ----
+        LinearLayout when = card(root, "언제 알릴까요");
         kind = new RadioGroup(c);
         // 보이는 순서: 매시 정각 · 정해진 시각 · 하루 한 번 · 쿨타임
         int[] order = {Mission.EVERY, Mission.TIMES, Mission.DAILY, Mission.AFTER};
         String[] names = {
-                "매시 정각 — 시계 기준으로 매시간",
+                "매시 정각 — 시계 기준 매시간",
                 "정해진 시각 — 고른 시각마다",
                 "하루 한 번 — 오늘 안에만 하면 됨",
                 "쿨타임 — 끝낸 뒤 N분 지나면 다시"};
@@ -277,10 +322,10 @@ public class EditActivity extends Activity {
             kind.addView(r);
         }
         kind.check(100 + m.type);
-        root.addView(kind);
+        when.addView(kind, Ui.lp(c, -1, -2, 4));
 
         everyBox = Ui.col(c);
-        everyBox.addView(hint("언제 끝냈든 상관없이 시계가 그 분이 되면 울려요. 예: 하나머니 정각 미션 → 10:00, 11:00, 12:00…"));
+        everyBox.addView(hint("언제 끝냈든 시계가 그 분이 되면 울려요. 예: 10:00, 11:00, 12:00…"));
         LinearLayout er = Ui.row(c);
         everyBtn = valueBtn();
         everyBtn.setOnClickListener(v -> Pickers.number(c, "몇 시간마다", 1, 24, vHours, "시간", null,
@@ -293,10 +338,10 @@ public class EditActivity extends Activity {
         op.leftMargin = Ui.dp(c, 8);
         er.addView(offsetBtn, op);
         everyBox.addView(er, Ui.lp(c, -1, -2, 8));
-        root.addView(everyBox);
+        when.addView(everyBox, Ui.lp(c, -1, -2, 6));
 
         timesBox = Ui.col(c);
-        timesBox.addView(hint("고른 시각마다 새 회차가 시작돼요. 예: 카카오페이 습관 08:00, 12:00, 18:00"));
+        timesBox.addView(hint("고른 시각마다 새 회차가 시작돼요. 예: 08:00, 12:00, 18:00"));
         timesList = Ui.col(c);
         timesBox.addView(timesList);
         Button addTime = Ui.button(c, "+ 시각 추가", false);
@@ -307,54 +352,41 @@ public class EditActivity extends Activity {
                     refreshValues();
                 }));
         timesBox.addView(addTime, Ui.lp(c, -1, -2, 6));
-        root.addView(timesBox);
+        when.addView(timesBox, Ui.lp(c, -1, -2, 6));
 
         dailyBox = Ui.col(c);
-        dailyBox.addView(hint("이 시각부터 할 일로 뜨고, 그날 끝내면 끝이에요. 0시에 새로 시작해요. 예: 만보기 21:00, 영끌 복권·광고 09:00"));
+        dailyBox.addView(hint("이 시각부터 할 일로 뜨고, 그날 끝내면 끝. 0시에 새로 시작해요."));
         dailyBtn = valueBtn();
         dailyBtn.setOnClickListener(v -> Pickers.time(c, "몇 시부터 알릴까요", vDaily, nv -> { vDaily = nv; refreshValues(); }));
         dailyBox.addView(dailyBtn, Ui.lp(c, -1, -2, 8));
-        root.addView(dailyBox);
+        when.addView(dailyBox, Ui.lp(c, -1, -2, 6));
 
         afterBox = Ui.col(c);
-        afterBox.addView(hint("내가 끝낸 시각부터 셉니다. 10:17에 끝내면 60분 뒤 11:17에 다시 울려요. 예: 영끌 냉장고 선물, 하나머니 보석모으기"));
+        afterBox.addView(hint("끝낸 시각부터 세요. 10:17에 끝내면 60분 뒤 11:17에 다시."));
         afterBtn = valueBtn();
         afterBtn.setOnClickListener(v -> Pickers.number(c, "끝낸 뒤 몇 분 뒤에", 1, 1440, vAfter, "분", null,
                 new int[]{30, 60, 90, 120, 180}, nv -> { vAfter = nv; refreshValues(); }));
         afterBox.addView(afterBtn, Ui.lp(c, -1, -2, 8));
-        root.addView(afterBox);
+        when.addView(afterBox, Ui.lp(c, -1, -2, 6));
 
-        // ---- 하루 최대 횟수 (하루 한 번 방식에는 필요 없음) ----
-        maxBox = Ui.col(c);
-        maxBox.addView(label("하루 최대 횟수"));
-        maxBox.addView(hint("하루에 할 수 있는 횟수가 정해진 미션이면 정해 두세요. 그 횟수만큼 끝내면 그날은 더 안 울리고, 내일 처음부터 다시 시작해요. 예: 정각마다 뜨지만 하루 5번까지만 되는 미션"));
-        maxBtn = valueBtn();
-        maxBtn.setOnClickListener(v -> Pickers.number(c, "하루 최대 몇 번", 0, 99, vMax, "번", "제한 없음",
-                new int[]{0, 1, 2, 3, 5, 10}, nv -> { vMax = nv; refreshValues(); }));
-        maxBox.addView(maxBtn, Ui.lp(c, -1, -2, 6));
-        todayBtn = valueBtn();
-        todayBtn.setTextSize(14);
-        todayBtn.setOnClickListener(v -> Pickers.number(c, "오늘 몇 번 했나요 (앱 밖에서 한 것까지)", 0, Math.max(99, vToday), vToday, "번", null,
-                null, nv -> { vToday = nv; todayEdited = true; refreshValues(); }));
-        maxBox.addView(todayBtn, Ui.lp(c, -1, -2, 6));
-        root.addView(maxBox);
+        when.addView(sub("안 했으면 다시 알림", 18));
+        nagBtn = valueBtn();
+        nagBtn.setOnClickListener(v -> Pickers.number(c, "몇 분마다 다시 알릴까요", 0, 720, vNag, "분", "끔",
+                new int[]{0, 20, 30, 60, 180}, nv -> { vNag = nv; refreshValues(); }));
+        when.addView(nagBtn, Ui.lp(c, -1, -2, 6));
+        when.addView(hint("끝낼 때까지 이 간격으로 다시 울려요. '나중에'로 미루면 그때부터 다시 세요."), Ui.lp(c, -1, -2, 4));
 
-        // ---- 긴급 (쿨타임 방식에는 정해진 시각이 없어서 필요 없음) ----
-        urgentCb = new CheckBox(c);
-        urgentCb.setText("⏰ 긴급 — 놓치면 다시 못 하는 미션");
-        urgentCb.setTextColor(Ui.ink(c));
-        urgentCb.setTextSize(15);
-        urgentCb.setMinHeight(Ui.dp(c, 44));
-        urgentCb.setChecked(m.urgent);
+        // ---- 마감 · 기간: 켜면 설명과 설정이 펼쳐진다 ----
+        LinearLayout dl = card(root, "마감 · 기간");
+        urgentCb = option(dl, "⏰ 긴급 — 놓치면 다시 못 하는 미션", m.urgent, 4);
         urgentCb.setOnCheckedChangeListener((v, on) -> {
             if (on && vNag == 0) vNag = 15; // 긴급은 안 하면 자주 다시 알리는 게 안전
             refreshValues();
             showKind();
         });
-        root.addView(urgentCb, Ui.lp(c, -1, -2, 18));
         urgentBox = Ui.col(c);
-        urgentBox.addView(hint("아침·저녁처럼 시각이 정해져 있고 지나면 다시 못 하는 미션에 켜세요. "
-                + "안 했으면 지금 할 일 맨 위로(메인 앱보다 먼저) 올라오고, 알람처럼 크게 울리고, 마감이 지나면 놓친 것으로 치고 사라져요."));
+        urgentBox.setPadding(Ui.dp(c, 8), 0, 0, Ui.dp(c, 6));
+        urgentBox.addView(hint("안 했으면 메인 앱보다 먼저 맨 위에 뜨고 알람처럼 울려요. 마감이 지나면 놓친 것으로 치고 사라져요."));
         windowBtn = valueBtn();
         windowBtn.setTextSize(15);
         windowBtn.setOnClickListener(v -> Pickers.number(c, "마감: 회차 시각부터 몇 분 안에", 0, 1440, vWindow, "분",
@@ -366,20 +398,13 @@ public class EditActivity extends Activity {
         warnBtn.setOnClickListener(v -> Pickers.number(c, "마감 몇 분 전에 한 번 더 알릴까요", 0, 720, vWarn, "분", "끔",
                 new int[]{0, 10, 30, 60, 120}, nv -> { vWarn = nv; refreshValues(); }));
         urgentBox.addView(warnBtn, Ui.lp(c, -1, -2, 6));
-        root.addView(urgentBox);
+        dl.addView(urgentBox);
 
-        // ---- 한 번만 (단발) ----
-        onceCb = new CheckBox(c);
-        onceCb.setText("한 번만 하면 끝 — 단발 래플 응모 등");
-        onceCb.setTextColor(Ui.ink(c));
-        onceCb.setTextSize(15);
-        onceCb.setMinHeight(Ui.dp(c, 44));
-        onceCb.setChecked(m.once);
+        onceCb = option(dl, "한 번만 하면 끝 — 단발 래플 응모 등", m.once, 2);
         onceCb.setOnCheckedChangeListener((v, on) -> showKind());
-        root.addView(onceCb, Ui.lp(c, -1, -2, 12));
-        onceHint = hint("끝낼 때까지는 날이 바뀌어도 할 일에 남고 회차 시각마다 다시 알려요. 한 번 끝내면 다시 안 떠요. "
-                + "기간 마감 시각이 지나면 그대로 끝나요. 긴급을 같이 켜면 기간 마감 시각 전에 한 번 더 알려요.");
-        root.addView(onceHint);
+        onceHint = hint("한 번 끝내면 다시 안 떠요. 끝낼 때까지는 날이 바뀌어도 할 일에 남고 회차 시각마다 다시 알려요.");
+        onceHint.setPadding(Ui.dp(c, 8), 0, 0, Ui.dp(c, 6));
+        dl.addView(onceHint);
         restartBtn = Ui.button(c, "✓ 끝낸 미션이에요 — 다시 시작하기", false);
         restartBtn.setOnClickListener(v -> {
             restart = true;
@@ -387,9 +412,91 @@ public class EditActivity extends Activity {
             Toast.makeText(c, "저장하면 다시 할 일로 떠요", Toast.LENGTH_SHORT).show();
         });
         restartBtn.setVisibility(!isNew && m.finished && m.isOnce() ? View.VISIBLE : View.GONE);
-        root.addView(restartBtn, Ui.lp(c, -1, -2, 6));
+        dl.addView(restartBtn, Ui.lp(c, -1, -2, 4));
 
-        root.addView(label("언제 '했다'로 칠까요"));
+        period = option(dl, "정해진 기간에만 — 기간 래플·이벤트", m.fromDay > 0 || m.toDay > 0, 2);
+        period.setOnCheckedChangeListener((v, on) -> {
+            if (on && vFrom == 0) vFrom = Pickers.today();
+            refreshValues();
+        });
+        periodBox = Ui.col(c);
+        periodBox.setPadding(Ui.dp(c, 8), 0, 0, 0);
+        fromBtn = valueBtn();
+        fromBtn.setTextSize(15);
+        fromBtn.setOnClickListener(v -> Pickers.date(c, "시작일", vFrom, nv -> { vFrom = nv; refreshValues(); }));
+        fromTimeBtn = valueBtn();
+        fromTimeBtn.setTextSize(15);
+        fromTimeBtn.setOnClickListener(v -> Pickers.time(c, "시작 시각", vFromMin, nv -> { vFromMin = nv; refreshValues(); }));
+        LinearLayout fr = Ui.row(c);
+        fr.addView(Ui.text(c, "시작", 14, true, Ui.ink(c)), new LinearLayout.LayoutParams(Ui.dp(c, 40), LinearLayout.LayoutParams.WRAP_CONTENT));
+        fr.addView(fromBtn, Ui.weight(c, 0));
+        fr.addView(fromTimeBtn, Ui.weight(c, 6));
+        periodBox.addView(fr, Ui.lp(c, -1, -2, 4));
+        toBtn = valueBtn();
+        toBtn.setTextSize(15);
+        toBtn.setOnClickListener(v -> Pickers.date(c, "마감일", vTo > 0 ? vTo : Pickers.addDays(Pickers.today(), 13),
+                nv -> { vTo = nv; refreshValues(); }));
+        toTimeBtn = valueBtn();
+        toTimeBtn.setTextSize(15);
+        toTimeBtn.setOnClickListener(v -> Pickers.time(c, "마감 시각 (이 시각 전까지)", vToMin >= Mission.DAY_END ? 18 * 60 : vToMin,
+                nv -> { vToMin = nv == 0 ? Mission.DAY_END : nv; refreshValues(); }));
+        LinearLayout tr = Ui.row(c);
+        tr.addView(Ui.text(c, "마감", 14, true, Ui.ink(c)), new LinearLayout.LayoutParams(Ui.dp(c, 40), LinearLayout.LayoutParams.WRAP_CONTENT));
+        tr.addView(toBtn, Ui.weight(c, 0));
+        tr.addView(toTimeBtn, Ui.weight(c, 6));
+        periodBox.addView(tr, Ui.lp(c, -1, -2, 6));
+        periodBox.addView(hint("마감 시각이 되면 저절로 멈춰요. 시각을 안 고르면 마감일 하루 끝까지 (00:00을 고르면 그 상태로)."),
+                Ui.lp(c, -1, -2, 6));
+        dl.addView(periodBox);
+
+        // ---- 체크리스트 ----
+        LinearLayout ck = card(root, "체크리스트 (선택)");
+        ck.addView(hint("첫 화면에서 하나씩 체크해요. 숫자 = 몇 번 (예: 복권 3), '하루' = 그날 한 번이면 끝 (출석 등). ≡로 순서 바꾸기"),
+                Ui.lp(c, -1, -2, 4));
+        stepsBox = Ui.col(c);
+        ck.addView(stepsBox, Ui.lp(c, -1, -2, 2));
+        for (String ln : m.stepList()) {
+            Object[] sp = Mission.splitStep(ln);
+            addStepRow((String) sp[0], (Integer) sp[1], (Boolean) sp[2], false);
+        }
+        Button addStep = Ui.button(c, "+ 항목 추가", false);
+        addStep.setOnClickListener(v -> addStepRow("", 1, false, true));
+        ck.addView(addStep, Ui.lp(c, -1, -2, 8));
+
+        // ---- 더 보기 설정 (자주 안 바꾸는 것): 접어 두고, 바꾼 게 있으면 한 줄로 보여 준다 ----
+        LinearLayout advRow = Ui.row(c);
+        advRow.setBackground(Ui.press(c, Ui.round(c, Ui.card(c), Ui.line(c), 16)));
+        advRow.setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 12));
+        advRow.setMinimumHeight(Ui.dp(c, 56));
+        LinearLayout at = Ui.col(c);
+        at.addView(Ui.text(c, "더 보기 설정", 16, true, Ui.ink(c)));
+        advSum = Ui.text(c, "", 13, false, Ui.mute(c));
+        at.addView(advSum, Ui.lp(c, -1, -2, 2));
+        advRow.addView(at, Ui.weight(c, 0));
+        advArrow = Ui.text(c, "▾", 18, true, Ui.mute(c));
+        advRow.addView(advArrow);
+        root.addView(advRow, Ui.lp(c, -1, -2, 14));
+        advBox = Ui.col(c);
+        root.addView(advBox);
+        advRow.setOnClickListener(v -> {
+            advOpen = !advOpen;
+            refreshValues();
+        });
+
+        // 하루 최대 횟수 (하루 한 번·한 번만 방식에는 필요 없음)
+        maxBox = card(advBox, "하루 최대 횟수");
+        maxBox.addView(hint("그 횟수만큼 끝내면 그날은 더 안 울리고, 내일 처음부터 다시 시작해요."), Ui.lp(c, -1, -2, 4));
+        maxBtn = valueBtn();
+        maxBtn.setOnClickListener(v -> Pickers.number(c, "하루 최대 몇 번", 0, 99, vMax, "번", "제한 없음",
+                new int[]{0, 1, 2, 3, 5, 10}, nv -> { vMax = nv; refreshValues(); }));
+        maxBox.addView(maxBtn, Ui.lp(c, -1, -2, 8));
+        todayBtn = valueBtn();
+        todayBtn.setTextSize(14);
+        todayBtn.setOnClickListener(v -> Pickers.number(c, "오늘 몇 번 했나요 (앱 밖에서 한 것까지)", 0, Math.max(99, vToday), vToday, "번", null,
+                null, nv -> { vToday = nv; todayEdited = true; refreshValues(); }));
+        maxBox.addView(todayBtn, Ui.lp(c, -1, -2, 6));
+
+        LinearLayout dk = card(advBox, "언제 '했다'로 칠까요");
         doneKind = new RadioGroup(c);
         String[] dn = {
                 "자동 — 체크 항목 없으면 앱 열면, 있으면 직접 체크",
@@ -407,20 +514,13 @@ public class EditActivity extends Activity {
             doneKind.addView(r);
         }
         doneKind.check(200 + m.doneMode + 1);
-        root.addView(doneKind);
-        root.addView(hint("체크 항목이 2개 이상이면 앱을 열거나 알림을 눌러도 다 한 것으로 치지 않아요. "
-                + "한 것만 체크하고 나머지는 '나중에'로 미루면 돼요 (한 번에 다 했으면 '다 했어요'). "
-                + "잘못 체크한 항목은 카드의 '✓ 한 것' 줄을 눌러서 풀고, 잘못 완료됐으면 '되돌리기'로 10분 안에 되돌려요."));
+        doneKind.setOnCheckedChangeListener((g, id) -> refreshValues());
+        dk.addView(doneKind, Ui.lp(c, -1, -2, 4));
+        dk.addView(hint("체크 항목이 2개 이상이면 앱을 열거나 알림을 눌러도 다 한 것으로 치지 않아요. 잘못 완료하면 '되돌리기'."),
+                Ui.lp(c, -1, -2, 4));
 
-        root.addView(label("안 했으면 다시 알림"));
-        nagBtn = valueBtn();
-        nagBtn.setOnClickListener(v -> Pickers.number(c, "몇 분마다 다시 알릴까요", 0, 720, vNag, "분", "끔",
-                new int[]{0, 20, 30, 60, 180}, nv -> { vNag = nv; refreshValues(); }));
-        root.addView(nagBtn, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("빼먹으면 안 되는 루틴은 30분이나 60분으로. 완료할 때까지 그 간격으로 다시 울려요."));
-
-        root.addView(label("활동 시간"));
-        root.addView(hint("매시 정각·쿨타임 알림과 '다시 알림'은 이 시간 안에서만 울려요. 정해진 시각·하루 한 번은 고른 시각에 그대로 울려요."));
+        LinearLayout ac = card(advBox, "활동 시간");
+        ac.addView(hint("정각·쿨타임 알림과 '다시 알림'은 이 시간 안에서만 울려요."), Ui.lp(c, -1, -2, 4));
         LinearLayout se = Ui.row(c);
         startBtn = valueBtn();
         startBtn.setOnClickListener(v -> Pickers.time(c, "활동 시작", vStart, nv -> { vStart = nv; refreshValues(); }));
@@ -429,69 +529,19 @@ public class EditActivity extends Activity {
         se.addView(startBtn, Ui.weight(c, 0));
         se.addView(Ui.text(c, "  ~  ", 16, false, Ui.ink(c)));
         se.addView(endBtn, Ui.weight(c, 0));
-        root.addView(se, Ui.lp(c, -1, -2, 6));
+        ac.addView(se, Ui.lp(c, -1, -2, 8));
 
-        root.addView(label("기간 (선택)"));
-        period = new CheckBox(c);
-        period.setText("정해진 기간에만 (기간 래플·이벤트 등)");
-        period.setTextColor(Ui.ink(c));
-        period.setMinHeight(Ui.dp(c, 44));
-        period.setChecked(m.fromDay > 0 || m.toDay > 0);
-        period.setOnCheckedChangeListener((v, on) -> {
-            if (on && vFrom == 0) vFrom = Pickers.today();
-            refreshValues();
-        });
-        root.addView(period);
-        periodBox = Ui.col(c);
-        fromBtn = valueBtn();
-        fromBtn.setTextSize(15);
-        fromBtn.setOnClickListener(v -> Pickers.date(c, "시작일", vFrom, nv -> { vFrom = nv; refreshValues(); }));
-        fromTimeBtn = valueBtn();
-        fromTimeBtn.setTextSize(15);
-        fromTimeBtn.setOnClickListener(v -> Pickers.time(c, "시작 시각", vFromMin, nv -> { vFromMin = nv; refreshValues(); }));
-        LinearLayout fr = Ui.row(c);
-        fr.addView(Ui.text(c, "시작", 14, true, Ui.ink(c)), new LinearLayout.LayoutParams(Ui.dp(c, 40), LinearLayout.LayoutParams.WRAP_CONTENT));
-        fr.addView(fromBtn, Ui.weight(c, 0));
-        fr.addView(fromTimeBtn, Ui.weight(c, 6));
-        periodBox.addView(fr, Ui.lp(c, -1, -2, 0));
-        toBtn = valueBtn();
-        toBtn.setTextSize(15);
-        toBtn.setOnClickListener(v -> Pickers.date(c, "마감일", vTo > 0 ? vTo : Pickers.addDays(Pickers.today(), 13),
-                nv -> { vTo = nv; refreshValues(); }));
-        toTimeBtn = valueBtn();
-        toTimeBtn.setTextSize(15);
-        toTimeBtn.setOnClickListener(v -> Pickers.time(c, "마감 시각 (이 시각 전까지)", vToMin >= Mission.DAY_END ? 18 * 60 : vToMin,
-                nv -> { vToMin = nv == 0 ? Mission.DAY_END : nv; refreshValues(); }));
-        LinearLayout tr = Ui.row(c);
-        tr.addView(Ui.text(c, "마감", 14, true, Ui.ink(c)), new LinearLayout.LayoutParams(Ui.dp(c, 40), LinearLayout.LayoutParams.WRAP_CONTENT));
-        tr.addView(toBtn, Ui.weight(c, 0));
-        tr.addView(toTimeBtn, Ui.weight(c, 6));
-        periodBox.addView(tr, Ui.lp(c, -1, -2, 6));
-        root.addView(periodBox, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("래플처럼 '몇 월 며칠 몇 시 전까지'인 이벤트는 마감 시각까지 정하세요. 그 시각이 되면 저절로 멈추고, 마감이 가까워지면 첫 화면·팝업에 남은 시간이 보여요. "
-                + "마감 시각을 안 고르면 마감일 하루 끝까지예요 (시각을 00:00으로 고르면 그 상태로 돌아가요)."));
-
-        root.addView(label("바로 갈 링크 (선택)"));
+        LinearLayout ot = card(advBox, "그 밖에");
+        ot.addView(sub("바로 갈 링크", 8));
         link = Ui.input(c, m.link, "비우면 앱 첫 화면");
-        root.addView(link, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 열려요."));
-
-        root.addView(label("체크리스트 (선택)"));
-        root.addView(hint("≡를 끌어 순서를 바꿔요. 숫자 칸은 몇 번 하는지(예: 영끌복권 3), '하루' 버튼을 켜면 회차가 바뀌어도 그날 한 번 하면 끝인 항목(출석 등)이에요."));
-        stepsBox = Ui.col(c);
-        root.addView(stepsBox, Ui.lp(c, -1, -2, 6));
-        for (String line : m.stepList()) {
-            Object[] sp = Mission.splitStep(line);
-            addStepRow((String) sp[0], (Integer) sp[1], (Boolean) sp[2], false);
-        }
-        Button addStep = Ui.button(c, "+ 항목 추가", false);
-        addStep.setOnClickListener(v -> addStepRow("", 1, false, true));
-        root.addView(addStep, Ui.lp(c, -1, -2, 6));
-        root.addView(hint("첫 화면에 체크 목록이 생기고 회차마다(정각 미션은 매시, 시각 미션은 그 시각마다) 새로 시작해요. 다 채워야 완료예요."));
+        ot.addView(link, Ui.lp(c, -1, -2, 6));
+        ot.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 바로 열려요."), Ui.lp(c, -1, -2, 4));
+        main = option(ot, "메인 앱 — 할 일이 없을 때 돌아갈 앱 (하나만)", m.main, 10);
+        main.setOnCheckedChangeListener((v, on) -> refreshValues());
 
         if (!isNew) {
-            Button del = Ui.button(c, "삭제", false);
-            del.setTextColor(0xFFD9480F);
+            Button del = Ui.button(c, "이 미션 삭제", false);
+            del.setTextColor(Ui.URGENT);
             del.setOnClickListener(v -> new AlertDialog.Builder(c).setMessage("이 미션을 지울까요?")
                     .setPositiveButton("삭제", (d, w) -> {
                         List<Mission> l = Store.load(c);
@@ -576,7 +626,7 @@ public class EditActivity extends Activity {
         urgentBox.setVisibility(t != Mission.AFTER && urgentCb.isChecked() ? View.VISIBLE : View.GONE);
         windowBtn.setVisibility(single ? View.GONE : View.VISIBLE); // 한 번만은 기간 마감이 마감
         onceCb.setVisibility(t == Mission.AFTER ? View.GONE : View.VISIBLE);
-        onceHint.setVisibility(t == Mission.AFTER ? View.GONE : View.VISIBLE);
+        onceHint.setVisibility(t != Mission.AFTER && onceCb.isChecked() ? View.VISIBLE : View.GONE);
         refreshValues(); // '그날 끝까지 / 다음 회차 전까지' 문구가 방식에 따라 달라짐
     }
 
