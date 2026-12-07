@@ -10,6 +10,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
@@ -206,11 +207,19 @@ public class LaunchActivity extends Activity {
                 Button later = Ui.button(this, lt, false);
                 later.setTextSize(16);
                 later.setOnClickListener(v -> {
-                    Scheduler.later(this, show.id);
+                    long at = Scheduler.later(this, show.id);
+                    Scheduler.laterToast(this, show, at);
                     skipped.add(show.id);
                     if (hasNext) render(); else close();
                 });
                 col.addView(later, Ui.lp(this, -1, -2, 10));
+                String lh = Cards.laterHint(show, now);
+                if (!lh.isEmpty()) {
+                    TextView lht = Ui.text(this, "나중에로 넘기면 " + lh + "  (" + MainActivity.clock(show.laterAlertAt(now)) + ")",
+                            13, false, 0xCCFFFFFF);
+                    lht.setGravity(Gravity.CENTER);
+                    col.addView(lht, Ui.lp(this, -1, -2, 4));
+                }
                 if (hasNext) {
                     Button close = Ui.button(this, "닫기", false);
                     close.setBackground(Ui.press(this, Ui.round(this, 0x00000000, 0x66FFFFFF, 12)));

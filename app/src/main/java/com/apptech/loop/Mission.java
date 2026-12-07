@@ -567,10 +567,73 @@ public class Mission {
         };
     }
 
-    /** 이번 회차에 이미 열어 봤거나 '나중에'를 눌러서 뒤로 보낸 미션인가. */
-    public boolean deferred(long now) {
+    // ---------- 나중에 · 다시 알림 ----------
+    /** '다시 알림'을 꺼 둔 미션도 '나중에'를 누르면 이만큼(분) 뒤에 한 번 더 알린다. */
+    public static final int LATER_MIN = 30;
+
+    /** 이번 회차에 '나중에'를 눌렀나. */
+    public boolean laterNow(long now) {
+        return laterAt > 0 && laterAt >= dueSince(now) && laterAt <= now;
+    }
+
+    /** 이번 회차에 미룬(나중에·앱 열기) 마지막 시각. 없으면 0. */
+    long deferredSince(long now) {
+        long ds = dueSince(now), d = 0;
+        if (lastOpen > 0 && lastOpen >= ds && lastOpen <= now) d = lastOpen;
+        if (laterAt > 0 && laterAt >= ds && laterAt <= now) d = Math.max(d, laterAt);
+        return d;
+    }
+
+    /** 다시 알림 간격(ms). 0 = 다시 안 알림. */
+    long nagStep(long now) {
+        if (nag > 0) return nag * 60_000L;
+        return laterNow(now) ? LATER_MIN * 60_000L : 0;
+    }
+
+    /** 다시 알림을 세는 기준: 이번 회차에 미뤘으면 미룬 시각부터, 아니면 회차 시각부터. 없으면 0. */
+    public long nagBase(long now) {
+        long d = deferredSince(now);
+        if (d > 0) return d;
         long ds = dueSince(now);
-        return (lastOpen > 0 && lastOpen >= ds) || (laterAt > 0 && laterAt >= ds);
+        return ds > 0 ? ds : 0;
+    }
+
+    /** 기준 시각 뒤로 지금까지 지난 다시 알림 횟수 (같은 알림을 두 번 울리지 않게 세는 용도). */
+    public long nagCount(long now) {
+        long step = nagStep(now), base = nagBase(now);
+        if (step <= 0 || base <= 0 || now < base) return 0;
+        long n = (now - base) / step;
+        return nag > 0 ? n : Math.min(n, 1);
+    }
+
+    /**
+     * 다음 다시 알림 시각 (활동 시간 안에서만). 없으면 -1. 지금 할 일인지는 부르는 쪽에서 본다.
+     * '나중에'를 누르면 그때부터 다시 센다: 다시 알림 간격 뒤에, 꺼 뒀으면 LATER_MIN 분 뒤에 한 번.
+     */
+    public long nagAt(long now) {
+        long step = nagStep(now), base = nagBase(now);
+        if (step <= 0 || base <= 0) return -1;
+        long n = now < base ? 1 : (now - base) / step + 1;
+        if (nag <= 0 && n > 1) return -1; // 다시 알림을 꺼 둔 미션은 '나중에' 뒤 한 번만
+        long t = base + n * step;
+        return inWindow(minuteOfDay(t)) ? t : -1;
+    }
+
+    /** 지금 '나중에'를 누르면 다시 알릴 시각. 활동 시간 밖이면 -1. */
+    public long laterAlertAt(long now) {
+        long t = now + (nag > 0 ? nag : LATER_MIN) * 60_000L;
+        return inWindow(minuteOfDay(t)) ? t : -1;
+    }
+
+    /**
+     * 이번 회차에 이미 열어 봤거나 '나중에'를 눌러서 뒤로 보낸 미션인가.
+     * 다시 알릴 때가 되면 다시 앞줄로 돌아온다 (다시 알림이 없으면 이번 회차 내내 뒤).
+     */
+    public boolean deferred(long now) {
+        long d = deferredSince(now);
+        if (d <= 0) return false;
+        long step = nagStep(now);
+        return step <= 0 || now < d + step;
     }
 
     /** 뒤로 보낸 시각 (먼저 뒤로 보낸 것이 먼저 다시 나온다). */

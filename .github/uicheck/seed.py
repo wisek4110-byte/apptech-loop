@@ -64,6 +64,9 @@ if os.environ.get("EXTRA") == "1":
     cyc = int(time.mktime(time.strptime("%d 0001" % today, "%Y%m%d %H%M"))) * 1000
     add(16, pkg=apps[1], appLabel="카카오페이", title="오늘 할 일 (일부만)", type=3, times="00:01", doneMode=1,
         steps="출석체크\n행운상자\n룰렛", stepsDone="0:1", stepsKey=cyc)
+    # 나중에로 미룬 미션 (다시 알림 꺼 둠, 5분 전에 미룸 → 25분 뒤 다시 알림) / 아직 안 미룬 같은 미션
+    add(17, pkg=apps[1], appLabel="카카오페이", title="출석 (나중에 미룸)", type=3, times="00:01", nag=0, laterAt=now - 5 * 60_000)
+    add(18, pkg=apps[1], appLabel="카카오페이", title="출석 (다시 알림 끔)", type=3, times="00:01", nag=0)
 # ONLY=m16,... 이면 그 미션만 남긴다 (카드 한 장을 크게 찍을 때)
 if os.environ.get("ONLY"):
     keep = os.environ["ONLY"].split(",")

@@ -91,7 +91,7 @@ public class Scheduler {
         for (Mission m : list) {
             if (!m.enabled || m.pkg.isEmpty()) continue;
             boolean due = m.isDue(now);
-            long r = nagAt(m, now);
+            long r = m.nagAt(now); // 다시 알림 ('나중에'를 눌렀으면 그때부터 셈)
             if (due && r > 0 && (best < 0 || r < best)) best = r;
             if (due) {
                 // 마감 임박 알림 시각, 그리고 마감 시각(놓친 것으로 치고 목록·알림에서 치움)
@@ -127,20 +127,11 @@ public class Scheduler {
         return best;
     }
 
-    /** 안 한 미션을 다시 알릴 다음 시각 (활동 시간 안에서만). 없으면 -1. */
-    static long nagAt(Mission m, long now) {
-        if (m.nag <= 0) return -1;
-        long ds = m.dueSince(now);
-        if (ds <= 0) return -1;
-        long step = m.nag * 60_000L;
-        long t = ds + ((now - ds) / step + 1) * step;
-        return m.inWindow(Mission.minuteOfDay(t)) ? t : -1;
-    }
-
     static String alertKey(Mission m, long now) {
         long ds = m.dueSince(now);
         String k = m.id + "@" + ds;
-        if (m.nag > 0 && ds > 0) k += "#" + Math.max(0, (now - ds) / (m.nag * 60_000L));
+        long n = m.nagCount(now); // 다시 알림 차례가 바뀌면 새 키 → 다시 울림
+        if (n > 0) k += "#" + m.nagBase(now) + ":" + n;
         long w = m.warnAt(now);
         if (w > 0 && now >= w) k += "!w"; // 마감 임박 구간에 들어서면 한 번 더 알림
         return k;
@@ -299,15 +290,27 @@ public class Scheduler {
         return ok;
     }
 
-    /** '나중에': 이번 회차를 뒤로 보낸다 (완료는 아님). */
-    public static void later(Context c, String id) {
+    /**
+     * '나중에': 이번 회차를 뒤로 보낸다 (완료는 아님). 다시 알림 간격 뒤에(꺼 뒀으면 30분 뒤) 다시 울린다.
+     * 다시 울릴 시각을 돌려준다 (활동 시간 밖이라 없으면 -1).
+     */
+    public static long later(Context c, String id) {
         List<Mission> list = Store.load(c);
         Mission m = Store.find(list, id);
-        if (m == null) return;
-        m.laterAt = System.currentTimeMillis();
+        if (m == null) return -1;
+        long now = System.currentTimeMillis();
+        m.laterAt = now;
         Store.save(c, list);
         CrashLog.note("나중에: " + m.name());
         refresh(c, false);
+        return m.isDue(now) ? m.nagAt(now) : -1;
+    }
+
+    /** '나중에'를 누른 뒤 보여 줄 짧은 안내. */
+    public static void laterToast(Context c, Mission m, long at) {
+        String msg = at > 0 ? MainActivity.clock(at) + "에 다시 알려요 (" + Mission.leftText(at - System.currentTimeMillis()) + " 뒤)"
+                : "활동 시간 밖이라 다시 알림은 없어요";
+        android.widget.Toast.makeText(c, m.name() + " · " + msg, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     /** 다음 회차를 미리 완료 (되돌리기 가능). */

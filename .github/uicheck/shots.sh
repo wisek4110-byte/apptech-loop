@@ -88,6 +88,16 @@ taptext "출석체크"; sleep 2
 shot partial_3
 taptext "행운상자"; sleep 1; taptext "출석체크"; sleep 1; taptext "룰렛"; sleep 2
 shot partial_4
+# 나중에: 다시 알림을 꺼 둔 미션도 30분 뒤 다시 울리게 예약되는지
+seedonly m18
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+shot later_1
+echo "now: $(adb shell date '+%H:%M:%S')"
+taptext "나중에 ↓"; sleep 1
+shot later_2
+sleep 2
+shot later_3
+adb shell dumpsys alarm | grep -B1 -A4 "com.apptech.loop" | grep -E "origWhen|when=|RTC|ALARM" | head -10
 adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
 emit
 exit 0

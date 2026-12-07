@@ -120,7 +120,8 @@ public class MainActivity extends Activity {
         if (m.stepList().isEmpty()) sub = Cards.roundText(m, now);
         else sub = "남은 " + rest.size() + "개 · " + String.join(", ", rest);
         if (m.maxPerDay > 0) sub += " · 오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
-        if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub = "나중에로 미룸 · " + sub;
+        String lat = Cards.laterText(m, now);
+        if (!lat.isEmpty()) sub = lat + " · " + sub;
         String dl = Cards.deadlineText(m, now);
         if (!dl.isEmpty()) sub = dl + " · " + sub;
         TextView st = Ui.text(c, sub, 12, false, Ui.mute(c));
@@ -258,7 +259,11 @@ public class MainActivity extends Activity {
             public void done(Mission m) { Scheduler.markDone(c, m.id); render(); }
             public void changed() { render(); }
             public boolean canLater() { return true; }
-            public void later(Mission m) { Scheduler.later(c, m.id); render(); }
+            public void later(Mission m) {
+                long at = Scheduler.later(c, m.id);
+                Scheduler.laterToast(c, m, at);
+                render();
+            }
         };
         if (q.isEmpty()) {
             LinearLayout none = Ui.cardBox(c, Ui.card(c));
@@ -284,7 +289,7 @@ public class MainActivity extends Activity {
                 bm.setOnClickListener(v -> Scheduler.open(c, main, false));
                 root.addView(bm, Ui.lp(c, -1, -2, 10));
             }
-            root.addView(Ui.text(c, "체크하면 완료 · '나중에'는 맨 뒤로 · 접힌 줄은 눌러서 펼치기", 13, false, Ui.mute(c)),
+            root.addView(Ui.text(c, "체크하면 완료 · '나중에'는 맨 뒤로 갔다가 때 되면 다시 알림 · 접힌 줄은 눌러서 펼치기", 13, false, Ui.mute(c)),
                     Ui.lp(c, -1, -2, 8));
         }
 
@@ -292,7 +297,13 @@ public class MainActivity extends Activity {
         List<long[]> up = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             Mission m = list.get(i);
-            if (!m.enabled || m.pkg.isEmpty() || m.isDue(now)) continue; // 지금 할 일에 이미 있음
+            if (!m.enabled || m.pkg.isEmpty()) continue;
+            if (m.isDue(now)) {
+                // 지금 할 일에 이미 있음. '나중에'로 미룬 것은 다시 알릴 시각을 보여 준다
+                long r = m.laterNow(now) && m.deferred(now) ? m.nagAt(now) : -1;
+                if (r > 0) up.add(new long[]{r, i, 1});
+                continue;
+            }
             long t = now;
             for (int k = 0; k < 1; k++) {
                 t = m.nextAfter(t);
@@ -307,7 +318,8 @@ public class MainActivity extends Activity {
             for (int i = 0; i < Math.min(8, up.size()); i++) {
                 final Mission m = list.get((int) up.get(i)[1]);
                 long at = up.get(i)[0];
-                boolean pre = m.preDoneFor(at);
+                boolean again = up.get(i).length > 2; // 나중에로 미룬 것을 다시 알리는 시각
+                boolean pre = !again && m.preDoneFor(at);
                 LinearLayout r = Ui.row(c);
                 r.setMinimumHeight(Ui.dp(c, 44));
                 LinearLayout tc = Ui.col(c);
@@ -317,10 +329,11 @@ public class MainActivity extends Activity {
                 tc.setMinimumWidth(Ui.dp(c, 84));
                 r.addView(tc);
                 r.addView(Ui.iconView(c, m.pkg, 24));
-                r.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 15, false, pre ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 8));
+                r.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name() + (again ? " · 미룬 것 다시" : ""), 15, false,
+                        pre ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 8));
                 if (pre) {
                     r.addView(Ui.text(c, "✓ 미리 함", 13, true, Ui.mute(c)));
-                } else if (m.canPreDone() && !m.isDue(now)) {
+                } else if (!again && m.canPreDone() && !m.isDue(now)) {
                     // 출석처럼 알림 전에 이미 했으면 미리 완료 → 그 시각에 안 울림
                     Button pb = Ui.button(c, "미리 ✓", false);
                     pb.setTextSize(13);

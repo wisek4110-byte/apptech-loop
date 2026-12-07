@@ -41,6 +41,19 @@ public class Cards {
         return "⏰ " + MainActivity.clockEnd(e) + " 마감 · " + Mission.leftText(e - now) + " 남음";
     }
 
+    /** "나중에로 미룸 · 10:30 다시 알림". 이번 회차에 미루지 않았거나 다시 앞줄로 돌아왔으면 "". */
+    static String laterText(Mission m, long now) {
+        if (!m.laterNow(now) || !m.deferred(now)) return "";
+        long r = m.nagAt(now);
+        return "나중에로 미룸" + (r > 0 ? " · " + MainActivity.clock(r) + " 다시 알림" : "");
+    }
+
+    /** '나중에' 버튼에 붙일 말: "30분 뒤 다시 알림". 활동 시간 밖이라 다시 안 울리면 "". */
+    static String laterHint(Mission m, long now) {
+        long t = m.laterAlertAt(now);
+        return t > 0 ? Mission.leftText(t - now) + " 뒤 다시 알림" : "";
+    }
+
     /** 긴급 미션 카드는 붉은 바탕으로. */
     static int tint(Context c, Mission m, int normal) {
         return m.isUrgent() ? Ui.urgentBg(c) : normal;
@@ -72,7 +85,8 @@ public class Cards {
         String per = m.periodText(now, dl.isEmpty()); // 남은 시간을 아래 빨간 줄로 보여 주면 여기서는 뺀다
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
         if (m.maxPerDay > 0) sub += (sub.isEmpty() ? "" : " · ") + "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
-        if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub += " · 나중에로 미룸";
+        String lat = laterText(m, now);
+        if (!lat.isEmpty()) sub += " · " + lat;
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
         if (!dl.isEmpty()) tx.addView(Ui.text(c, dl, 14, true, Ui.URGENT));
         hr.addView(tx, Ui.weight(c, 10));
@@ -165,7 +179,9 @@ public class Cards {
         box.addView(br, Ui.lp(c, -1, -2, 12));
 
         if (act.canLater()) {
-            Button later = Ui.button(c, left > 0 && left < st.size() ? "나머지는 나중에 ↓" : "나중에 ↓ 뒤로 보내기", false);
+            String lh = laterHint(m, now);
+            Button later = Ui.button(c, (left > 0 && left < st.size() ? "나머지는 나중에 ↓" : "나중에 ↓")
+                    + (lh.isEmpty() ? " 뒤로 보내기" : " · " + lh), false);
             later.setTextSize(14);
             later.setTextColor(Ui.mute(c));
             later.setBackground(null);
