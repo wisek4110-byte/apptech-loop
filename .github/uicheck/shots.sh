@@ -4,7 +4,7 @@ OUT=uishots; mkdir -p $OUT
 PKG=com.apptech.loop
 adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
-MIX=1 python3 .github/uicheck/seed.py /tmp/apptech.xml
+EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech.xml
 adb push /tmp/apptech.xml /data/local/tmp/apptech.xml >/dev/null
 adb shell chmod 644 /data/local/tmp/apptech.xml
 adb shell am force-stop $PKG
@@ -31,12 +31,18 @@ scrollshots() { # $1 이름, $2 장 수
 }
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
-scrollshots main 7
+scrollshots main 9
 adb shell am start -W -n $PKG/.LaunchActivity -a com.apptech.loop.NEXT >/dev/null; sleep 3
 shot popup_1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity --es mission_id m00 >/dev/null; sleep 3
 scrollshots edit_hourly 6
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell am start -W -n $PKG/.EditActivity --es mission_id m11 >/dev/null; sleep 3
+scrollshots edit_urgent 7
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell am start -W -n $PKG/.EditActivity --es mission_id m14 >/dev/null; sleep 3
+scrollshots edit_raffle 8
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity >/dev/null; sleep 3
 shot edit_new_1

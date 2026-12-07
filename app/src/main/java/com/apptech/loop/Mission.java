@@ -51,14 +51,33 @@ public class Mission {
     public static final int DONE_MANUAL = 2; // 직접 체크하거나 '다 했어요'를 눌러야
     public int doneMode = DONE_AUTO;
 
-    /** 기간 (yyyymmdd, 0 = 제한 없음). 기간 래플처럼 정해진 날짜에만 뜨는 미션용. */
+    /**
+     * 기간 (yyyymmdd, 0 = 제한 없음). 기간 래플처럼 정해진 날짜·시각에만 뜨는 미션용.
+     * fromMin: 시작 시각(하루 중 분, 0 = 시작일 0시부터). toMin: 마감 시각 — '이 시각 전까지' (DAY_END = 마감일 하루 끝까지).
+     */
     public int fromDay = 0;
+    public int fromMin = 0;
     public int toDay = 0;
+    public int toMin = DAY_END;
+    public static final int DAY_END = 24 * 60;
+
+    // 긴급: 아침·저녁처럼 시각이 정해져 있고 지나면 다시 못 하는 미션
+    public boolean urgent = false;  // 켜면 대기열 맨 앞(메인보다 먼저) + 긴급 알림 + 마감이 지나면 놓친 것으로 사라짐
+    public int windowMin = 0;       // 마감: 그 회차 시각부터 N분까지 (0 = 다음 회차 전까지, 마지막 회차는 그날 끝까지)
+    public int warnMin = 30;        // 마감 N분 전에 한 번 더 긴급 알림 (0 = 끔)
+
+    // 하루 최대 횟수: 정해진 횟수를 채우면 그날은 더 알리지 않는다 (매시 정각·쿨타임 미션용)
+    public int maxPerDay = 0;       // 0 = 제한 없음
+    public int doneCount = 0;       // doneDay 날 완료한 횟수
+    public int doneDay = 0;
 
     public int doneModeEff() {
         if (doneMode >= 0) return doneMode;
         return stepList().isEmpty() ? DONE_OPEN : DONE_MANUAL;
     }
+
+    /** 긴급으로 다룰 미션인가 (쿨타임은 정해진 시각이 없어서 제외). */
+    public boolean isUrgent() { return urgent && type != AFTER; }
 
     public static String doneModeText(int mode) {
         switch (mode) {
@@ -69,13 +88,54 @@ public class Mission {
         }
     }
 
+    /** 기간 시작 시각 (시작일 + 시작 시각). 시작일이 없으면 0. */
+    public long periodStart() { return fromDay > 0 ? dayStart(fromDay) + fromMin * 60_000L : 0; }
+
+    /** 마감 시각 (이 시각 전까지). 마감일이 없으면 0. 마감 시각을 안 정했으면 마감일 하루 끝(다음 날 0시). */
+    public long periodEnd() { return toDay > 0 ? dayStart(toDay) + toMin * 60_000L : 0; }
+
     public boolean inPeriod(long t) {
-        int d = day(t);
-        return (fromDay == 0 || d >= fromDay) && (toDay == 0 || d <= toDay);
+        return (fromDay == 0 || t >= periodStart()) && (toDay == 0 || t < periodEnd());
     }
 
-    /** 기간이 끝났나 (종료일이 지남). */
-    public boolean ended(long now) { return toDay > 0 && day(now) > toDay; }
+    /** 기간이 끝났나 (마감 시각이 지남). */
+    public boolean ended(long now) { return toDay > 0 && now >= periodEnd(); }
+
+    // ---------- 하루 최대 횟수 ----------
+    /** t 가 속한 날의 횟수를 다 채웠나. */
+    public boolean limitReached(long t) { return maxPerDay > 0 && doneDay == day(t) && doneCount >= maxPerDay; }
+
+    /** 오늘 완료한 횟수. */
+    public int doneToday(long now) { return doneDay == day(now) ? doneCount : 0; }
+
+    /** 오늘 횟수를 직접 고친다 (앱 밖에서 이미 했을 때). */
+    public void setDoneToday(int n, long now) {
+        doneDay = day(now);
+        doneCount = Math.max(0, n);
+    }
+
+    private void countDone(long t) {
+        int d = day(t);
+        if (doneDay != d) {
+            doneDay = d;
+            doneCount = 0;
+        }
+        doneCount++;
+    }
+
+    /** 이번 회차를 끝냈다고 기록하고 하루 횟수에 센다. 같은 회차를 체크했다 풀었다 해도 한 번만 센다. */
+    private void complete(long now) {
+        long cyc = type == AFTER ? 0 : prevAtOrBefore(now);
+        boolean again = cyc > 0 && lastDone >= cyc;
+        lastDone = now;
+        if (!again) countDone(now);
+    }
+
+    /** "하루 최대 5번 · 오늘 3번" 표시. 제한이 없으면 "". */
+    public String limitText(long now) {
+        if (maxPerDay <= 0) return "";
+        return "하루 최대 " + maxPerDay + "번 · 오늘 " + doneToday(now) + "번";
+    }
 
     /** yyyymmdd 날의 0시. */
     public static long dayStart(int yyyymmdd) {
@@ -89,19 +149,31 @@ public class Mission {
         return ((yyyymmdd / 100) % 100) + "/" + (yyyymmdd % 100);
     }
 
-    /** "12/1~12/31 · D-28" 같은 기간 표시. 기간이 없으면 "". */
+    /** "40분", "2시간 10분", "3일 4시간" 같은 남은 시간 (올림). */
+    public static String leftText(long ms) {
+        long min = Math.max(0, (ms + 59_999L) / 60_000L);
+        if (min < 1) return "1분 미만";
+        if (min < 60) return min + "분";
+        if (min < 24 * 60) return (min / 60) + "시간" + (min % 60 > 0 ? " " + (min % 60) + "분" : "");
+        long hh = (min % (24 * 60)) / 60;
+        return (min / (24 * 60)) + "일" + (hh > 0 ? " " + hh + "시간" : "");
+    }
+
+    /** "12/1~12/20 18:00 · D-5", "12/1~12/20 18:00 · 오늘 18:00 마감 (3시간 남음)" 같은 기간 표시. 기간이 없으면 "". */
     public String periodText(long now) {
         if (fromDay == 0 && toDay == 0) return "";
-        String r = (fromDay > 0 ? dayText(fromDay) : "") + "~" + (toDay > 0 ? dayText(toDay) : "");
+        String r = (fromDay > 0 ? dayText(fromDay) + (fromMin > 0 ? " " + hm(fromMin) : "") : "")
+                + "~" + (toDay > 0 ? dayText(toDay) + (toMin < DAY_END ? " " + hm(toMin) : "") : "");
         int today = day(now);
-        if (fromDay > 0 && today < fromDay) {
-            long dd = (dayStart(fromDay) - dayStart(today)) / 86_400_000L;
-            return r + " · " + dd + "일 뒤 시작";
+        if (fromDay > 0 && now < periodStart()) {
+            long dd = Math.round((dayStart(fromDay) - dayStart(today)) / 86_400_000.0);
+            return r + (dd == 0 ? " · 오늘 " + hm(fromMin) + " 시작" : " · " + dd + "일 뒤 시작");
         }
         if (toDay > 0) {
-            if (today > toDay) return r + " · 끝남";
+            if (now >= periodEnd()) return r + " · 끝남";
             long dd = Math.round((dayStart(toDay) - dayStart(today)) / 86_400_000.0);
-            return r + (dd == 0 ? " · 오늘 마지막" : " · D-" + dd);
+            if (dd > 0) return r + " · D-" + dd;
+            return r + (toMin < DAY_END ? " · 오늘 " + hm(toMin) + " 마감 (" + leftText(periodEnd() - now) + " 남음)" : " · 오늘 마지막");
         }
         return r;
     }
@@ -214,7 +286,7 @@ public class Mission {
         int before = stepsLeft(now);
         m.put(i, Math.max(0, Math.min(stepTarget(i), n)));
         putCounts(m, now);
-        if (before > 0 && stepsLeft(now) == 0) lastDone = now;
+        if (before > 0 && stepsLeft(now) == 0) complete(now);
     }
 
     public void setStep(int i, boolean on, long now) { setCount(i, on ? stepTarget(i) : 0, now); }
@@ -226,7 +298,7 @@ public class Mission {
             for (int i = 0; i < stepList().size(); i++) m.put(i, stepTarget(i));
             putCounts(m, now);
         }
-        lastDone = now;
+        complete(now);
     }
 
     /** 아직 안 한 항목 이름들. */
@@ -317,12 +389,34 @@ public class Mission {
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
     }
 
+    /**
+     * 그날의 minuteOfDay 회차 시각. 기간 시작 시각이 그날 회차보다 늦으면 시작 시각에 맞춘다
+     * (래플이 14:00에 열리는데 09:00 회차라서 다음 날까지 기다리지 않게).
+     */
+    private long slotAt(long base, int dayOffset, int minuteOfDay) {
+        long x = at(base, dayOffset, minuteOfDay);
+        if (fromDay > 0) {
+            long ps = periodStart();
+            if (x < ps && day(x) == fromDay) x = ps;
+        }
+        return x;
+    }
+
     /** t 이후(초과) 첫 알림 시각. 없으면 -1. */
     public long nextAfter(long t) {
         if (!enabled || ended(t)) return -1;
-        if (fromDay > 0 && day(t) < fromDay) t = dayStart(fromDay) - 1; // 시작일 전이면 시작일부터
-        long x = nextAfterRaw(t);
-        return (x > 0 && inPeriod(x)) ? x : -1;
+        if (fromDay > 0 && t < periodStart()) t = periodStart() - 1; // 시작 전이면 시작 시각부터
+        for (int guard = 0; guard < 3; guard++) {
+            long x = nextAfterRaw(t);
+            if (x <= 0 || !inPeriod(x)) return -1;
+            // 그날 횟수를 다 채웠으면 그날은 건너뛰고 다음 날 첫 회차부터
+            if (limitReached(x)) {
+                t = at(x, 1, 0) - 1;
+                continue;
+            }
+            return x;
+        }
+        return -1;
     }
 
     private long nextAfterRaw(long t) {
@@ -335,7 +429,7 @@ public class Mission {
         if (slots.isEmpty()) return -1;
         for (int d = 0; d <= 1; d++) {
             for (int m : slots) {
-                long x = at(t, d, m);
+                long x = slotAt(t, d, m);
                 if (x > t) return x;
             }
         }
@@ -348,11 +442,49 @@ public class Mission {
         if (slots.isEmpty()) return -1;
         for (int d = 0; d >= -1; d--) {
             for (int i = slots.size() - 1; i >= 0; i--) {
-                long x = at(t, d, slots.get(i));
+                long x = slotAt(t, d, slots.get(i));
                 if (x <= t) return x;
             }
         }
         return -1;
+    }
+
+    // ---------- 긴급: 마감 ----------
+    /** 회차 시각 ds 의 마감 시각. 긴급 미션이 아니면 0. 마감이 지나면 그 회차는 놓친 것으로 친다. */
+    long windowEnd(long ds) {
+        if (!isUrgent() || ds <= 0) return 0;
+        if (windowMin > 0) return ds + windowMin * 60_000L;
+        long mid = at(ds, 1, 0);          // 그날 끝
+        long nx = nextAfterRaw(ds);       // 다음 회차
+        if (start > end) return nx > 0 ? nx : mid;  // 활동 시간이 자정을 넘기면 다음 회차까지
+        return nx > 0 ? Math.min(nx, mid) : mid;
+    }
+
+    /**
+     * 지금 회차의 마감 시각: 긴급 미션의 마감과 기간(래플) 마감 시각 중 빠른 것. 없으면 -1.
+     * 지금 할 일에 올라 있는 미션에만 의미가 있다.
+     */
+    public long expiresAt(long now) {
+        long e = isUrgent() ? windowEnd(prevAtOrBefore(now)) : 0;
+        long pe = periodEnd();
+        if (pe > 0 && (e <= 0 || pe < e)) e = pe;
+        return e > 0 ? e : -1;
+    }
+
+    /** 마감 임박 알림 시각 (마감 warnMin 분 전). 긴급 미션이 아니거나 알림을 껐으면 -1. */
+    public long warnAt(long now) {
+        if (!isUrgent() || warnMin <= 0) return -1;
+        long e = expiresAt(now);
+        if (e <= 0) return -1;
+        long w = e - warnMin * 60_000L;
+        return w > prevAtOrBefore(now) ? w : -1; // 회차 시각보다 앞서면 그 회차 알림이 곧 경고
+    }
+
+    /** 긴급 설명: "⏰ 긴급 · 다음 회차 전까지 · 마감 30분 전 알림". 긴급이 아니면 "". */
+    public String urgentText() {
+        if (!isUrgent()) return "";
+        String w = windowMin > 0 ? "회차 시각부터 " + windowMin + "분 안에" : (type == DAILY ? "그날 끝까지" : "다음 회차 전까지");
+        return "⏰ 긴급 · " + w + (warnMin > 0 ? " · 마감 " + warnMin + "분 전 알림" : "");
     }
 
     /** 활동 시간 밖이면 다음 활동 시작 시각으로 민다. */
@@ -367,6 +499,7 @@ public class Mission {
     public boolean isDue(long now) {
         if (!enabled || pkg == null || pkg.isEmpty()) return false;
         if (!inPeriod(now)) return false;
+        if (limitReached(now)) return false; // 오늘 정한 횟수를 다 했음
         if (type == AFTER) {
             if (!inWindow(minuteOfDay(now))) return false;
             return lastDone == 0 || now >= lastDone + Math.max(1, after) * 60_000L;
@@ -374,7 +507,36 @@ public class Mission {
         long prev = prevAtOrBefore(now);
         if (prev <= 0 || prev <= lastDone || !inPeriod(prev)) return false;
         // 지난 회차는 그날 자정까지만 (하루 한 번·놓친 시각이 다음 날까지 남지 않게). 활동 시간이 자정을 넘기면 예외.
-        return day(prev) == day(now) || start > end;
+        if (!(day(prev) == day(now) || start > end)) return false;
+        long we = windowEnd(prev);
+        return we <= 0 || now < we; // 긴급 미션은 마감이 지나면 놓친 것
+    }
+
+    /** 지금 할 일 순서: 긴급 먼저(마감 빠른 순) → 안 미룬 것 → 등록 순서(또는 먼저 밀린 순). 메인 앱보다도 긴급이 먼저. */
+    public static java.util.Comparator<Mission> queueOrder(final List<Mission> all, final long now, final boolean byDue) {
+        return (a, b) -> {
+            boolean ua = a.isUrgent(), ub = b.isUrgent();
+            if (ua != ub) return ua ? -1 : 1;
+            // 이번 회차에 이미 열어 봤거나 '나중에'를 누른 미션은 뒤로, 먼저 미룬 것부터 다시
+            boolean oa = a.deferred(now), ob = b.deferred(now);
+            if (oa != ob) return oa ? 1 : -1;
+            if (ua) {
+                long ea = a.expiresAt(now), eb = b.expiresAt(now);
+                if (ea <= 0) ea = Long.MAX_VALUE;
+                if (eb <= 0) eb = Long.MAX_VALUE;
+                if (ea != eb) return Long.compare(ea, eb);
+                return Integer.compare(all.indexOf(a), all.indexOf(b));
+            }
+            if (oa) {
+                int k = Long.compare(a.deferAt(), b.deferAt());
+                if (k != 0) return k;
+            }
+            if (!byDue) return Integer.compare(all.indexOf(a), all.indexOf(b));
+            long da = a.dueSince(now), db = b.dueSince(now);
+            if (da != db) return Long.compare(da, db);
+            if (a.main != b.main) return a.main ? -1 : 1;
+            return Integer.compare(all.indexOf(a), all.indexOf(b));
+        };
     }
 
     /** 이번 회차에 이미 열어 봤거나 '나중에'를 눌러서 뒤로 보낸 미션인가. */
@@ -400,6 +562,7 @@ public class Mission {
         for (int i = 0; i < stepList().size(); i++) all.put(i, stepTarget(i));
         putCounts(all, n);
         lastDone = n;
+        countDone(n);
         return n;
     }
 

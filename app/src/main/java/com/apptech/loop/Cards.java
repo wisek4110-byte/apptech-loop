@@ -30,6 +30,19 @@ public class Cards {
         return p > 0 ? MainActivity.clock(p) + " 회차" : "";
     }
 
+    /** 마감 표시: "⏰ 12:00 마감 · 40분 남음". 긴급이거나 마감이 하루 안쪽일 때만, 없으면 "". */
+    static String deadlineText(Mission m, long now) {
+        long e = m.expiresAt(now);
+        if (e <= 0) return "";
+        if (!m.isUrgent() && e - now > 24 * 3_600_000L) return ""; // 기간 마감이 한참 남았으면 D-day 표시로 충분
+        return "⏰ " + MainActivity.clockEnd(e) + " 마감 · " + Mission.leftText(e - now) + " 남음";
+    }
+
+    /** 긴급 미션 카드는 붉은 바탕으로. */
+    static int tint(Context c, Mission m, int normal) {
+        return m.isUrgent() ? Ui.urgentBg(c) : normal;
+    }
+
     /** 체크 진행 막대. */
     static View progress(Context c, int done, int total) {
         LinearLayout bar = new LinearLayout(c);
@@ -44,17 +57,21 @@ public class Cards {
     public static LinearLayout build(final Context c, final Mission m, final long now, boolean highlight,
                                      int fill, final Actions act) {
         LinearLayout box = Ui.cardBox(c, fill);
+        if (m.isUrgent()) box.setBackground(Ui.round(c, fill, Ui.URGENT, 16, 2));
 
         // 머리: 아이콘 + 이름 + 회차 + 진행
         LinearLayout hr = Ui.row(c);
         hr.addView(Ui.iconView(c, m.pkg, 36));
         LinearLayout tx = Ui.col(c);
-        tx.addView(Ui.text(c, m.name(), 17, true, Ui.ink(c)));
+        tx.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 17, true, Ui.ink(c)));
         String sub = roundText(m, now);
         String per = m.periodText(now);
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
+        if (m.maxPerDay > 0) sub += (sub.isEmpty() ? "" : " · ") + "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
         if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub += " · 나중에로 미룸";
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
+        String dl = deadlineText(m, now);
+        if (!dl.isEmpty()) tx.addView(Ui.text(c, dl, 14, true, Ui.URGENT));
         hr.addView(tx, Ui.weight(c, 10));
         List<String> st = m.stepList();
         int left = m.stepsLeft(now);

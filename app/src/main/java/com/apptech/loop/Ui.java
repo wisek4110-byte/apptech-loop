@@ -41,6 +41,9 @@ public class Ui {
     public static int mute(Context c) { return dark(c) ? 0xFFA3A6AC : 0xFF62656B; }
     public static int line(Context c) { return dark(c) ? 0xFF2C3036 : 0xFFE3E1D9; }
     public static int goldBg(Context c) { return dark(c) ? 0xFF2E2810 : 0xFFFFF4D1; }
+    /** 긴급 미션 카드 색 (주황빛 붉은색). */
+    public static final int URGENT = 0xFFD9480F;
+    public static int urgentBg(Context c) { return dark(c) ? 0xFF3A1D14 : 0xFFFFE4D6; }
 
     /** 눌렀을 때 물결이 퍼지는 배경. */
     public static Drawable press(Context c, Drawable content) {
@@ -57,6 +60,13 @@ public class Ui {
         g.setColor(fill);
         g.setCornerRadius(dp(c, radius));
         if (stroke != 0) g.setStroke(dp(c, 1), stroke);
+        return g;
+    }
+
+    /** 테두리 두께(dp)를 정할 수 있는 둥근 배경. */
+    public static GradientDrawable round(Context c, int fill, int stroke, float radius, float strokeDp) {
+        GradientDrawable g = round(c, fill, 0, radius);
+        if (stroke != 0) g.setStroke(Math.max(1, dp(c, strokeDp)), stroke);
         return g;
     }
 

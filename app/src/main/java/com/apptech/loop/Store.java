@@ -59,7 +59,15 @@ public class Store {
                 m.doneMode = o.optInt("doneMode", Mission.DONE_AUTO);
                 m.laterAt = o.optLong("laterAt");
                 m.fromDay = o.optInt("fromDay");
+                m.fromMin = o.optInt("fromMin", 0);
                 m.toDay = o.optInt("toDay");
+                m.toMin = o.optInt("toMin", Mission.DAY_END); // 예전 데이터: 마감일 하루 끝까지
+                m.urgent = o.optBoolean("urgent");
+                m.windowMin = o.optInt("windowMin");
+                m.warnMin = o.optInt("warnMin", 30);
+                m.maxPerDay = o.optInt("maxPerDay");
+                m.doneCount = o.optInt("doneCount");
+                m.doneDay = o.optInt("doneDay");
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -84,6 +92,9 @@ public class Store {
                         .put("nag", m.nag).put("lastOpen", m.lastOpen).put("tpl", m.tpl)
                         .put("dailyDone", m.dailyDone).put("dailyKey", m.dailyKey)
                         .put("doneMode", m.doneMode).put("fromDay", m.fromDay).put("toDay", m.toDay)
+                        .put("fromMin", m.fromMin).put("toMin", m.toMin)
+                        .put("urgent", m.urgent).put("windowMin", m.windowMin).put("warnMin", m.warnMin)
+                        .put("maxPerDay", m.maxPerDay).put("doneCount", m.doneCount).put("doneDay", m.doneDay)
                         .put("laterAt", m.laterAt);
                 a.put(o);
             }
@@ -125,6 +136,8 @@ public class Store {
                 cur.stepsKey = b.stepsKey;
                 cur.dailyDone = b.dailyDone;
                 cur.dailyKey = b.dailyKey;
+                cur.doneCount = b.doneCount; // 하루 횟수도 완료 전으로
+                cur.doneDay = b.doneDay;
                 save(c, list);
                 return true;
             }
@@ -137,27 +150,14 @@ public class Store {
         return null;
     }
 
-    /** 지금 해야 할 미션들: 오래 밀린 순, 같으면 메인 앱 먼저. */
-    /** 루프 순서: 기본은 '등록한 미션' 목록 순서(끌어서 바꿈). 설정을 켜면 먼저 밀린 것부터. */
+    /**
+     * 지금 해야 할 미션들. 긴급 미션이 메인 앱보다도 먼저(마감 빠른 순),
+     * 그다음은 '등록한 미션' 목록 순서(끌어서 바꿈) — 설정을 켜면 먼저 밀린 것부터.
+     */
     public static List<Mission> queue(Context c, List<Mission> list, long now) {
-        final boolean byDue = getFlag(c, "orderByDue", false);
-        final List<Mission> all = list;
         List<Mission> q = new ArrayList<>();
         for (Mission m : list) if (m.isDue(now)) q.add(m);
-        Collections.sort(q, (a, b) -> {
-            // 이번 회차에 이미 열어 봤거나 '나중에'를 누른 미션은 뒤로, 먼저 미룬 것부터 다시
-            boolean oa = a.deferred(now), ob = b.deferred(now);
-            if (oa != ob) return oa ? 1 : -1;
-            if (oa) {
-                int k = Long.compare(a.deferAt(), b.deferAt());
-                if (k != 0) return k;
-            }
-            if (!byDue) return Integer.compare(all.indexOf(a), all.indexOf(b));
-            long da = a.dueSince(now), db = b.dueSince(now);
-            if (da != db) return Long.compare(da, db);
-            if (a.main != b.main) return a.main ? -1 : 1;
-            return Integer.compare(all.indexOf(a), all.indexOf(b));
-        });
+        Collections.sort(q, Mission.queueOrder(list, now, getFlag(c, "orderByDue", false)));
         return q;
     }
 

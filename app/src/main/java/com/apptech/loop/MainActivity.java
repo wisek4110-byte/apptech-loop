@@ -98,21 +98,31 @@ public class MainActivity extends Activity {
         return (same ? today : other).format(d);
     }
 
+    /** 마감 시각 표시: 자정 마감은 '24:00'으로 ("12/8 00:00 마감"보다 "24:00 마감"이 알아보기 쉬움). */
+    static String clockEnd(long e) {
+        String s = clock(e - 60_000L);
+        return s.endsWith("23:59") ? s.substring(0, s.length() - 5) + "24:00" : clock(e);
+    }
+
     /** 접힌 할 일 한 줄: 아이콘 · 이름 · 남은 것 · 열기. 누르면 펼쳐진다. */
     private View compactRow(final Mission m, long now, final Cards.Actions act) {
         final Context c = this;
         LinearLayout r = Ui.row(c);
-        r.setBackground(Ui.round(c, Ui.card(c), Ui.line(c), 14));
+        if (m.isUrgent()) r.setBackground(Ui.round(c, Ui.urgentBg(c), Ui.URGENT, 14, 2));
+        else r.setBackground(Ui.round(c, Ui.card(c), Ui.line(c), 14));
         r.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10));
         r.setMinimumHeight(Ui.dp(c, 56));
         r.addView(Ui.iconView(c, m.pkg, 30));
         LinearLayout tx = Ui.col(c);
-        tx.addView(Ui.text(c, m.name(), 15, true, Ui.ink(c)));
+        tx.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 15, true, Ui.ink(c)));
         List<String> rest = m.remaining(now);
         String sub;
         if (m.stepList().isEmpty()) sub = Cards.roundText(m, now);
         else sub = "남은 " + rest.size() + "개 · " + String.join(", ", rest);
+        if (m.maxPerDay > 0) sub += " · 오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
         if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub = "나중에로 미룸 · " + sub;
+        String dl = Cards.deadlineText(m, now);
+        if (!dl.isEmpty()) sub = dl + " · " + sub;
         TextView st = Ui.text(c, sub, 12, false, Ui.mute(c));
         st.setMaxLines(1);
         st.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -264,7 +274,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < q.size(); i++) {
                 final Mission m = q.get(i);
                 if (i == 0 || expanded.contains(m.id)) {
-                    root.addView(Cards.build(c, m, now, i == 0, i == 0 ? Ui.goldBg(c) : Ui.card(c), act), Ui.lp(c, -1, -2, i == 0 ? 8 : 8));
+                    root.addView(Cards.build(c, m, now, i == 0, Cards.tint(c, m, i == 0 ? Ui.goldBg(c) : Ui.card(c)), act), Ui.lp(c, -1, -2, 8));
                 } else {
                     root.addView(compactRow(m, now, act), Ui.lp(c, -1, -2, 8));
                 }
@@ -307,7 +317,7 @@ public class MainActivity extends Activity {
                 tc.setMinimumWidth(Ui.dp(c, 84));
                 r.addView(tc);
                 r.addView(Ui.iconView(c, m.pkg, 24));
-                r.addView(Ui.text(c, m.name(), 15, false, pre ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 8));
+                r.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 15, false, pre ? Ui.mute(c) : Ui.ink(c)), Ui.weight(c, 8));
                 if (pre) {
                     r.addView(Ui.text(c, "✓ 미리 함", 13, true, Ui.mute(c)));
                 } else if (m.canPreDone() && !m.isDue(now)) {
@@ -362,16 +372,21 @@ public class MainActivity extends Activity {
             });
             r.addView(Ui.iconView(c, m.pkg, 40));
             LinearLayout tx = Ui.col(c);
-            String nm = m.name() + (m.main ? "  ★메인" : "");
+            String nm = (m.isUrgent() ? "⏰ " : "") + m.name() + (m.main ? "  ★메인" : "");
             tx.addView(Ui.text(c, nm, 16, true, m.enabled ? Ui.ink(c) : Ui.mute(c)));
             String sub = m.scheduleText();
             if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size();
             if (m.nag > 0) sub += " · 다시 " + m.nag + "분";
             if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
+            if (m.isUrgent()) sub += " · " + m.urgentText();
+            if (m.maxPerDay > 0) sub += " · " + m.limitText(now);
             String per = m.periodText(now);
             if (!per.isEmpty()) sub += " · " + per;
             if (m.enabled && m.isDue(now)) sub = "● 지금 · " + sub;
-            else if (m.enabled && m.type == Mission.AFTER && m.lastDone > 0) {
+            else if (m.enabled && m.limitReached(now)) {
+                long nx = m.nextAfter(now);
+                sub = "✓ 오늘 " + m.maxPerDay + "번 다 함" + (nx > 0 ? " · 다음 " + clock(nx) : "") + " · " + sub;
+            } else if (m.enabled && m.type == Mission.AFTER && m.lastDone > 0) {
                 long nx = m.nextAfter(now);
                 if (nx > 0) sub = "다음 " + clock(nx) + " · " + sub;
             }

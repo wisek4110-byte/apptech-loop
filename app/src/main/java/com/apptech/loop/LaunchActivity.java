@@ -137,7 +137,7 @@ public class LaunchActivity extends Activity {
         if (tapped != null) {
             // 알림을 누른 순간 완료로 기록한 미션: 그래도 한 번 보여 주고 되돌릴 수 있게
             col.addView(Ui.text(this, "✓ 알림을 눌러서 완료로 기록했어요", 15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
-            col.addView(Cards.build(this, tapped, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
+            col.addView(Cards.build(this, tapped, now, true, glass(Cards.tint(this, tapped, Ui.goldBg(this))), act), Ui.lp(this, -1, -2, 8));
             LinearLayout br = Ui.row(this);
             Button undo = Ui.button(this, "되돌리기 (아직 안 했어요)", false);
             undo.setOnClickListener(v -> {
@@ -189,9 +189,9 @@ public class LaunchActivity extends Activity {
             } else {
                 final Mission show = cur;
                 final boolean hasNext = rest > 0;
-                col.addView(Ui.text(this, "이번에 할 것" + (hasNext ? " · 뒤에 " + rest + "개 더" : ""),
+                col.addView(Ui.text(this, (show.isUrgent() ? "⏰ 긴급 · 놓치면 다시 못 해요" : "이번에 할 것") + (hasNext ? " · 뒤에 " + rest + "개 더" : ""),
                         15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
-                col.addView(Cards.build(this, show, now, true, glass(Ui.goldBg(this)), act), Ui.lp(this, -1, -2, 8));
+                col.addView(Cards.build(this, show, now, true, glass(Cards.tint(this, show, Ui.goldBg(this))), act), Ui.lp(this, -1, -2, 8));
 
                 // 나중에: 이 미션은 뒤로 보내고 다음 미션을 보여 준다 (체크한 것은 그대로, 남은 것만 다음에 나옴)
                 List<String> st = show.stepList();

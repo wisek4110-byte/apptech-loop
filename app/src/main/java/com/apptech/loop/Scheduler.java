@@ -7,6 +7,9 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -20,6 +23,7 @@ import java.util.Set;
 public class Scheduler {
     static final String CH = "due";
     static final String CH_QUIET = "quiet";
+    static final String CH_URGENT = "urgent";
     public static final String ACT_MUTE = "com.apptech.loop.MUTE";
     static final int NOTI_ID = 7;
     public static final String EXTRA_ID = "mission_id";
@@ -35,6 +39,19 @@ public class Scheduler {
             NotificationChannel ch = new NotificationChannel(CH, "미션 시간 알림", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("미션 시각이 되면 울리고, 누르면 그 앱을 바로 엽니다.");
             nm.createNotificationChannel(ch);
+        }
+        if (nm.getNotificationChannel(CH_URGENT) == null) {
+            NotificationChannel u = new NotificationChannel(CH_URGENT, "긴급 미션 알림 (놓치면 못 하는 것)", NotificationManager.IMPORTANCE_HIGH);
+            u.setDescription("마감이 있는 긴급 미션이 뜰 때와 마감이 다가올 때 울립니다. 알람처럼 울려서 무음일 때도 들릴 수 있어요.");
+            // 알람 용도 소리 + 긴 진동. 소리·진동은 휴대폰 설정 > 앱 > 알림 > '긴급 미션 알림'에서 바꿀 수 있다.
+            u.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            u.enableVibration(true);
+            u.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 800});
+            u.enableLights(true);
+            u.setLightColor(Color.RED);
+            nm.createNotificationChannel(u);
         }
         if (nm.getNotificationChannel(CH_QUIET) == null) {
             NotificationChannel q = new NotificationChannel(CH_QUIET, "할 일 목록 (소리 없음)", NotificationManager.IMPORTANCE_LOW);
@@ -76,6 +93,13 @@ public class Scheduler {
             boolean due = m.isDue(now);
             long r = nagAt(m, now);
             if (due && r > 0 && (best < 0 || r < best)) best = r;
+            if (due) {
+                // 마감 임박 알림 시각, 그리고 마감 시각(놓친 것으로 치고 목록·알림에서 치움)
+                long w = m.warnAt(now);
+                if (w > now && (best < 0 || w < best)) best = w;
+                long ex = m.expiresAt(now);
+                if (ex > now && (best < 0 || ex < best)) best = ex;
+            }
             if (m.type == Mission.AFTER && due) continue; // 이미 대기 중, 열 때까지 다시 울릴 필요 없음
             long n = m.nextAfter(now);
             if (n > 0 && (best < 0 || n < best)) best = n;
@@ -117,6 +141,8 @@ public class Scheduler {
         long ds = m.dueSince(now);
         String k = m.id + "@" + ds;
         if (m.nag > 0 && ds > 0) k += "#" + Math.max(0, (now - ds) / (m.nag * 60_000L));
+        long w = m.warnAt(now);
+        if (w > 0 && now >= w) k += "!w"; // 마감 임박 구간에 들어서면 한 번 더 알림
         return k;
     }
 
@@ -128,15 +154,21 @@ public class Scheduler {
         boolean muted = muteUntil(c) > 0;
 
         Set<String> keys = new HashSet<>();
-        for (Mission m : q) keys.add(alertKey(m, now));
         Set<String> old = new HashSet<>(Store.prefs(c).getStringSet("alerted", new HashSet<>()));
-        boolean fresh = false;
-        for (String k : keys) if (!old.contains(k)) fresh = true;
+        boolean fresh = false, freshUrgent = false;
+        for (Mission m : q) {
+            String k = alertKey(m, now);
+            keys.add(k);
+            if (!old.contains(k)) {
+                fresh = true;
+                if (m.isUrgent()) freshUrgent = true;
+            }
+        }
         // 끈 동안은 '알렸음'으로 기록하지 않아서, 끈 시간이 끝나면 그 사이 생긴 것을 다시 알린다
         if (!muted) Store.prefs(c).edit().putStringSet("alerted", keys).apply();
         if (muted) alert = false;
 
-        show(c, q, Store.mainMission(list), alert && fresh);
+        show(c, q, Store.mainMission(list), alert && fresh, alert && freshUrgent);
 
         if (alert && fresh && Store.getFlag(c, "autoOpen", false) && Settings.canDrawOverlays(c)) {
             PowerManager pm = c.getSystemService(PowerManager.class);
@@ -158,7 +190,7 @@ public class Scheduler {
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    static void show(Context c, List<Mission> q, Mission main, boolean alert) {
+    static void show(Context c, List<Mission> q, Mission main, boolean alert, boolean urgentAlert) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (q.isEmpty()) {
             nm.cancel(NOTI_ID);
@@ -168,24 +200,46 @@ public class Scheduler {
         Mission first = q.get(0);
         StringBuilder all = new StringBuilder();
         long now = System.currentTimeMillis();
+        int urgentN = 0;
+        for (Mission m : q) if (m.isUrgent()) urgentN++;
         for (int i = 0; i < q.size(); i++) {
             Mission m = q.get(i);
-            all.append(i == 0 ? "▶ " : "· ").append(m.name());
+            all.append(i == 0 ? "▶ " : "· ").append(m.isUrgent() ? "⏰ " : "").append(m.name());
+            long mex = m.isUrgent() ? m.expiresAt(now) : -1;
+            if (mex > 0) all.append(" (").append(MainActivity.clockEnd(mex)).append(" 마감)");
             List<String> rest = m.remaining(now);
             if (!rest.isEmpty()) all.append(" — 남은 것: ").append(String.join(", ", rest));
             all.append('\n');
         }
 
+        // 긴급 미션이 있으면 맨 앞에 서 있으니(Mission.queueOrder) 첫 미션이 긴급인지만 보면 된다
+        boolean urgentFirst = first.isUrgent();
+        long fex = urgentFirst ? first.expiresAt(now) : -1;
         long mu = muteUntil(c);
-        Notification.Builder b = new Notification.Builder(c, alert ? CH : CH_QUIET)
+        String title = urgentFirst
+                ? "⏰ 긴급 " + urgentN + "개" + (q.size() > urgentN ? " · 그 외 " + (q.size() - urgentN) + "개" : "")
+                : "지금 할 일 " + q.size() + "개";
+        title += mu > 0 ? " · 알림 꺼짐 ~" + MainActivity.clock(mu)
+                : (urgentFirst ? " — 놓치면 다시 못 해요" : " — 누르면 이번에 할 것 보기");
+        String text = "다음: " + first.name() + (fex > 0 ? " · " + MainActivity.clockEnd(fex) + " 마감" : "")
+                + (first.remaining(now).isEmpty() ? "" : " — " + String.join(", ", first.remaining(now)));
+        Notification.Builder b = new Notification.Builder(c, alert ? (urgentAlert ? CH_URGENT : CH) : CH_QUIET)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("지금 할 일 " + q.size() + "개" + (mu > 0 ? " · 알림 꺼짐 ~" + MainActivity.clock(mu) : " — 누르면 이번에 할 것 보기"))
-                .setContentText("다음: " + first.name() + (first.remaining(now).isEmpty() ? "" : " — " + String.join(", ", first.remaining(now))))
+                .setContentTitle(title)
+                .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString().trim()))
                 .setContentIntent(launchPi(c, ACT_NEXT, null, 10))
                 .setOnlyAlertOnce(!alert)
-                .setCategory(Notification.CATEGORY_REMINDER)
+                // 긴급은 알람 카테고리: 방해금지에서 '알람 허용'이면 그대로 울린다
+                .setCategory(urgentFirst ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
                 .setShowWhen(true);
+        if (urgentFirst) {
+            b.setColor(Ui.URGENT);
+            // 마감까지 남은 시간이 알림에서 줄어드는 게 보이게 (하루 안쪽일 때)
+            if (fex > now && fex - now <= 24 * 3_600_000L) {
+                b.setWhen(fex).setUsesChronometer(true).setChronometerCountDown(true);
+            }
+        }
         Intent skip = new Intent(c, AlarmReceiver.class).setAction(ACT_SKIP).putExtra(EXTRA_ID, first.id);
         b.addAction(new Notification.Action.Builder(null, first.stepList().isEmpty() ? "했어요 ✓" : "다 했어요 ✓",
                 PendingIntent.getBroadcast(c, 11, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());

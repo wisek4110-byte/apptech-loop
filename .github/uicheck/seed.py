@@ -38,6 +38,24 @@ for i, (a, label, title, typ, times, steps, nag, main, fd, td) in enumerate(rows
                    times=times, after=60, start=0, end=23 * 60 + 59, enabled=True, main=main,
                    lastDone=(now if (MIX and i in (3, 7)) else day0 if (MIX and i in (5, 6)) else 0),
                    steps=steps, nag=nag, doneMode=-1, fromDay=fd, toDay=td, tpl=True))
+# EXTRA=1 (화면 촬영용): 긴급 · 하루 최대 횟수 · 날짜+시각 기간 래플 미션을 더한다. 점검(run.sh)의 11개 구성은 그대로 둔다.
+if os.environ.get("EXTRA") == "1":
+    today = lt.tm_year * 10000 + lt.tm_mon * 100 + lt.tm_mday
+    nowmin = lt.tm_hour * 60 + lt.tm_min
+    base = dict(pkg=apps[0], every=60, offset=0, after=60, start=0, end=23 * 60 + 59, enabled=True, main=False,
+                lastDone=0, steps="", nag=0, doneMode=-1, fromDay=0, toDay=0, tpl=False)
+    def add(i, **kw):
+        d = dict(base); d.update(kw); d["id"] = "m%02d" % i; ms.append(d)
+    # 긴급: 하루 한 번 00:01부터 → 거의 하루 종일 떠 있고 자정이 마감
+    add(11, pkg=apps[1], appLabel="카카오페이", title="습관 기록 (긴급)", type=3, times="00:01",
+        urgent=True, windowMin=0, warnMin=30, nag=15, steps="습관 기록 남기기")
+    # 하루 최대 5번을 이미 채운 정각 미션 → 더 안 울리고 내일부터
+    add(12, pkg=apps[2], appLabel="하나머니", title="머니다트 (하루 5번)", type=0, maxPerDay=5, doneCount=5, doneDay=today)
+    # 하루 최대 3번 중 1번 한 정각 미션 → 카드에 '오늘 1/3회'
+    add(13, pkg=apps[2], appLabel="하나머니", title="황금알 (하루 3번)", type=0, maxPerDay=3, doneCount=1, doneDay=today, steps="알 깨기")
+    # 래플: 오늘 마감 시각(지금부터 3시간 뒤, 밤이면 23:59) 전까지
+    add(14, pkg=apps[4], appLabel="돈이돼지", title="래플 응모 (마감 시각)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
+        steps="래플 응모", fromDay=today, fromMin=0, toDay=today, toMin=min(1439, nowmin + 180))
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'
