@@ -68,6 +68,8 @@ public class Store {
                 m.maxPerDay = o.optInt("maxPerDay");
                 m.doneCount = o.optInt("doneCount");
                 m.doneDay = o.optInt("doneDay");
+                m.once = o.optBoolean("once");
+                m.finished = o.optBoolean("finished");
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -95,6 +97,7 @@ public class Store {
                         .put("fromMin", m.fromMin).put("toMin", m.toMin)
                         .put("urgent", m.urgent).put("windowMin", m.windowMin).put("warnMin", m.warnMin)
                         .put("maxPerDay", m.maxPerDay).put("doneCount", m.doneCount).put("doneDay", m.doneDay)
+                        .put("once", m.once).put("finished", m.finished)
                         .put("laterAt", m.laterAt);
                 a.put(o);
             }
@@ -138,6 +141,7 @@ public class Store {
                 cur.dailyKey = b.dailyKey;
                 cur.doneCount = b.doneCount; // 하루 횟수도 완료 전으로
                 cur.doneDay = b.doneDay;
+                cur.finished = b.finished; // 한 번만 미션의 '끝냄'도
                 save(c, list);
                 return true;
             }

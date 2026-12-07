@@ -56,6 +56,10 @@ if os.environ.get("EXTRA") == "1":
     # 래플: 오늘 마감 시각(지금부터 3시간 뒤, 밤이면 23:59) 전까지
     add(14, pkg=apps[4], appLabel="돈이돼지", title="래플 응모 (마감 시각)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
         steps="래플 응모", fromDay=today, fromMin=0, toDay=today, toMin=min(1439, nowmin + 180))
+    # 단발 래플: 마감(3일 뒤 18:00) 전까지 한 번만 응모하면 끝
+    add(15, pkg=apps[4], appLabel="돈이돼지", title="래플 응모 (한 번)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
+        once=True, doneMode=2, fromDay=today, fromMin=0,
+        toDay=int(time.strftime("%Y%m%d", time.localtime(time.time() + 3 * 86400))), toMin=18 * 60)
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'

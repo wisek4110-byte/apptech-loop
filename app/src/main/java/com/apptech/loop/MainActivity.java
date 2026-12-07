@@ -378,11 +378,13 @@ public class MainActivity extends Activity {
             if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size();
             if (m.nag > 0) sub += " · 다시 " + m.nag + "분";
             if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
+            if (m.isOnce()) sub += " · 한 번만";
             if (m.isUrgent()) sub += " · " + m.urgentText();
             if (m.maxPerDay > 0) sub += " · " + m.limitText(now);
             String per = m.periodText(now);
             if (!per.isEmpty()) sub += " · " + per;
             if (m.enabled && m.isDue(now)) sub = "● 지금 · " + sub;
+            else if (m.isOnce() && m.finished) sub = "✓ 끝냄 (다시 하려면 눌러서 '다시 시작') · " + sub;
             else if (m.enabled && m.limitReached(now)) {
                 long nx = m.nextAfter(now);
                 sub = "✓ 오늘 " + m.maxPerDay + "번 다 함" + (nx > 0 ? " · 다음 " + clock(nx) : "") + " · " + sub;

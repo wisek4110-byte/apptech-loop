@@ -38,7 +38,10 @@ public class EditActivity extends Activity {
     private boolean todayEdited;
     private LinearLayout urgentBox, maxBox;
     private Button windowBtn, warnBtn, maxBtn, todayBtn, fromTimeBtn, toTimeBtn;
-    private CheckBox urgentCb;
+    private CheckBox urgentCb, onceCb;
+    private Button restartBtn;
+    private TextView onceHint;
+    private boolean restart;   // 끝낸 '한 번만' 미션을 다시 시작
     private final List<Integer> vTimes = new ArrayList<>();
 
     @Override
@@ -56,6 +59,35 @@ public class EditActivity extends Activity {
         }
         build();
         if (isNew) Ui.pickApp(this, this::setApp);
+    }
+
+    /** 래플 빠른 채우기. single=true 면 마감 전까지 한 번만 응모하면 끝(단발), 아니면 기간 동안 매일. */
+    private void fillRaffle(boolean single) {
+        final Context c = this;
+        if (title.getText().toString().trim().isEmpty()) title.setText(single ? "래플 응모 (한 번)" : "기간 래플 응모");
+        kind.check(100 + Mission.DAILY);
+        vDaily = 9 * 60;
+        vNag = 120;
+        vWarn = 60;                       // 마감 1시간 전에 한 번 더
+        urgentCb.setChecked(true);        // 마감이 있으니 긴급으로
+        onceCb.setChecked(single);
+        doneKind.check(200 + Mission.DONE_MANUAL + 1);
+        period.setChecked(true);
+        if (vFrom == 0) vFrom = Pickers.today();
+        if (!single && stepsBox.getChildCount() == 0) {
+            addStepRow("출석체크", 1, false, false);
+            addStepRow("래플 응모", 1, false, false);
+        }
+        refreshValues();
+        // 마감 날짜 → 마감 시각 순서로 묻는다 ('이 시각 전까지 응모')
+        Pickers.date(c, "래플 마감 날짜", vTo > 0 ? vTo : Pickers.addDays(Pickers.today(), single ? 6 : 13), nv -> {
+            vTo = nv;
+            refreshValues();
+            Pickers.time(c, "래플 마감 시각 (이 시각 전까지 응모)", vToMin >= Mission.DAY_END ? 18 * 60 : vToMin, tv -> {
+                vToMin = tv == 0 ? Mission.DAY_END : tv;
+                refreshValues();
+            });
+        });
     }
 
     private void setApp(String pkg, String label) {
@@ -184,33 +216,12 @@ public class EditActivity extends Activity {
                 Toast.makeText(c, "돈이돼지처럼 중간 미션이 있으면 아래 체크리스트에 적어 두세요", Toast.LENGTH_LONG).show();
             });
             root.addView(manbo, Ui.lp(c, -1, -2, 6));
-            Button raffle = Ui.button(c, "기간 래플 — 마감 날짜·시각 전까지 응모", false);
-            raffle.setOnClickListener(v -> {
-                if (title.getText().toString().trim().isEmpty()) title.setText("기간 래플 응모");
-                kind.check(100 + Mission.DAILY);
-                vDaily = 9 * 60;
-                vNag = 120;
-                vWarn = 60;                       // 마감 1시간 전에 한 번 더
-                urgentCb.setChecked(true);        // 마감이 있으니 긴급으로
-                doneKind.check(200 + Mission.DONE_MANUAL + 1);
-                period.setChecked(true);
-                if (vFrom == 0) vFrom = Pickers.today();
-                if (stepsBox.getChildCount() == 0) {
-                    addStepRow("출석체크", 1, false, false);
-                    addStepRow("래플 응모", 1, false, false);
-                }
-                refreshValues();
-                // 마감 날짜 → 마감 시각 순서로 묻는다 ('이 시각 전까지 응모')
-                Pickers.date(c, "래플 마감 날짜", vTo > 0 ? vTo : Pickers.addDays(Pickers.today(), 13), nv -> {
-                    vTo = nv;
-                    refreshValues();
-                    Pickers.time(c, "래플 마감 시각 (이 시각 전까지 응모)", vToMin >= Mission.DAY_END ? 18 * 60 : vToMin, tv -> {
-                        vToMin = tv == 0 ? Mission.DAY_END : tv;
-                        refreshValues();
-                    });
-                });
-            });
+            Button raffle = Ui.button(c, "기간 래플 — 마감 전까지 매일 출석·응모", false);
+            raffle.setOnClickListener(v -> fillRaffle(false));
             root.addView(raffle, Ui.lp(c, -1, -2, 6));
+            Button single = Ui.button(c, "단발 래플 — 마감 전까지 한 번만 응모", false);
+            single.setOnClickListener(v -> fillRaffle(true));
+            root.addView(single, Ui.lp(c, -1, -2, 6));
         }
 
         root.addView(label("열 앱"));
@@ -356,6 +367,27 @@ public class EditActivity extends Activity {
                 new int[]{0, 10, 30, 60, 120}, nv -> { vWarn = nv; refreshValues(); }));
         urgentBox.addView(warnBtn, Ui.lp(c, -1, -2, 6));
         root.addView(urgentBox);
+
+        // ---- 한 번만 (단발) ----
+        onceCb = new CheckBox(c);
+        onceCb.setText("한 번만 하면 끝 — 단발 래플 응모 등");
+        onceCb.setTextColor(Ui.ink(c));
+        onceCb.setTextSize(15);
+        onceCb.setMinHeight(Ui.dp(c, 44));
+        onceCb.setChecked(m.once);
+        onceCb.setOnCheckedChangeListener((v, on) -> showKind());
+        root.addView(onceCb, Ui.lp(c, -1, -2, 12));
+        onceHint = hint("끝낼 때까지는 날이 바뀌어도 할 일에 남고 회차 시각마다 다시 알려요. 한 번 끝내면 다시 안 떠요. "
+                + "기간 마감 시각이 지나면 그대로 끝나요. 긴급을 같이 켜면 기간 마감 시각 전에 한 번 더 알려요.");
+        root.addView(onceHint);
+        restartBtn = Ui.button(c, "✓ 끝낸 미션이에요 — 다시 시작하기", false);
+        restartBtn.setOnClickListener(v -> {
+            restart = true;
+            restartBtn.setVisibility(View.GONE);
+            Toast.makeText(c, "저장하면 다시 할 일로 떠요", Toast.LENGTH_SHORT).show();
+        });
+        restartBtn.setVisibility(!isNew && m.finished && m.isOnce() ? View.VISIBLE : View.GONE);
+        root.addView(restartBtn, Ui.lp(c, -1, -2, 6));
 
         root.addView(label("언제 '했다'로 칠까요"));
         doneKind = new RadioGroup(c);
@@ -536,9 +568,13 @@ public class EditActivity extends Activity {
         timesBox.setVisibility(t == Mission.TIMES ? View.VISIBLE : View.GONE);
         dailyBox.setVisibility(t == Mission.DAILY ? View.VISIBLE : View.GONE);
         afterBox.setVisibility(t == Mission.AFTER ? View.VISIBLE : View.GONE);
-        maxBox.setVisibility(t == Mission.DAILY ? View.GONE : View.VISIBLE);
+        boolean single = t != Mission.AFTER && onceCb.isChecked();
+        maxBox.setVisibility(t == Mission.DAILY || single ? View.GONE : View.VISIBLE);
         urgentCb.setVisibility(t == Mission.AFTER ? View.GONE : View.VISIBLE);
         urgentBox.setVisibility(t != Mission.AFTER && urgentCb.isChecked() ? View.VISIBLE : View.GONE);
+        windowBtn.setVisibility(single ? View.GONE : View.VISIBLE); // 한 번만은 기간 마감이 마감
+        onceCb.setVisibility(t == Mission.AFTER ? View.GONE : View.VISIBLE);
+        onceHint.setVisibility(t == Mission.AFTER ? View.GONE : View.VISIBLE);
         refreshValues(); // '그날 끝까지 / 다음 회차 전까지' 문구가 방식에 따라 달라짐
     }
 
@@ -578,6 +614,7 @@ public class EditActivity extends Activity {
         m.doneMode = doneKind.getCheckedRadioButtonId() - 200 - 1;
         if (m.doneMode < Mission.DONE_AUTO || m.doneMode > Mission.DONE_MANUAL) m.doneMode = Mission.DONE_AUTO;
         m.urgent = urgentCb.isChecked() && m.type != Mission.AFTER;
+        m.once = onceCb.isChecked() && m.type != Mission.AFTER;
         m.windowMin = vWindow;
         m.warnMin = vWarn;
         m.maxPerDay = m.type == Mission.DAILY ? 0 : vMax;
@@ -608,6 +645,16 @@ public class EditActivity extends Activity {
             m.doneCount = old.doneCount; // 편집하는 사이 완료한 횟수도 그대로
             m.doneDay = old.doneDay;
             if (todayEdited) m.setDoneToday(vToday, System.currentTimeMillis());
+            m.finished = old.finished && m.once && !restart;
+            if (restart) {
+                // 다시 시작: 체크 기록을 지우고, 새로 만든 것처럼 오늘 회차부터
+                long nowMs = System.currentTimeMillis();
+                m.stepsDone = "";
+                m.stepsKey = 0;
+                m.dailyDone = "";
+                m.dailyKey = 0;
+                m.lastDone = m.type == Mission.DAILY ? Mission.dayStart(Mission.day(nowMs)) : nowMs;
+            }
             list.set(list.indexOf(old), m);
         } else {
             // 새로 만든 미션: 하루 한 번짜리는 오늘 것부터 바로 뜨게, 나머지는 지금부터 셈

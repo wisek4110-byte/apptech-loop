@@ -76,6 +76,13 @@ public class Mission {
         return stepList().isEmpty() ? DONE_OPEN : DONE_MANUAL;
     }
 
+    // 한 번만: 한 번 끝내면 그걸로 끝 (단발 래플 응모 등). 끝낼 때까지는 기간 마감까지 계속 할 일이고 회차 시각마다 다시 알린다.
+    public boolean once = false;
+    public boolean finished = false;  // 한 번만 미션을 끝냄
+
+    /** 한 번만 미션인가 (쿨타임은 제외). */
+    public boolean isOnce() { return once && type != AFTER; }
+
     /** 긴급으로 다룰 미션인가 (쿨타임은 정해진 시각이 없어서 제외). */
     public boolean isUrgent() { return urgent && type != AFTER; }
 
@@ -129,6 +136,7 @@ public class Mission {
         boolean again = cyc > 0 && lastDone >= cyc;
         lastDone = now;
         if (!again) countDone(now);
+        if (isOnce()) finished = true;
     }
 
     /** "하루 최대 5번 · 오늘 3번" 표시. 제한이 없으면 "". */
@@ -183,6 +191,7 @@ public class Mission {
 
     /** 체크리스트 회차: 정각/시각 미션은 그 회차 시각, 쿨타임 미션은 마지막으로 다 한 시각. */
     public long stepCycle(long now) {
+        if (isOnce()) return 1; // 한 번만: 체크한 것이 끝낼 때까지 그대로 남게
         if (type == AFTER) return lastDone;
         return prevAtOrBefore(now);
     }
@@ -407,7 +416,7 @@ public class Mission {
 
     /** t 이후(초과) 첫 알림 시각. 없으면 -1. */
     public long nextAfter(long t) {
-        if (!enabled || ended(t)) return -1;
+        if (!enabled || ended(t) || (isOnce() && finished)) return -1;
         if (fromDay > 0 && t < periodStart()) t = periodStart() - 1; // 시작 전이면 시작 시각부터
         for (int guard = 0; guard < 3; guard++) {
             long x = nextAfterRaw(t);
@@ -455,7 +464,7 @@ public class Mission {
     // ---------- 긴급: 마감 ----------
     /** 회차 시각 ds 의 마감 시각. 긴급 미션이 아니면 0. 마감이 지나면 그 회차는 놓친 것으로 친다. */
     long windowEnd(long ds) {
-        if (!isUrgent() || ds <= 0) return 0;
+        if (!isUrgent() || ds <= 0 || isOnce()) return 0; // 한 번만 미션은 회차가 아니라 기간 마감이 마감
         if (windowMin > 0) return ds + windowMin * 60_000L;
         long mid = at(ds, 1, 0);          // 그날 끝
         long nx = nextAfterRaw(ds);       // 다음 회차
@@ -486,7 +495,8 @@ public class Mission {
     /** 긴급 설명: "⏰ 긴급 · 다음 회차 전까지 · 마감 30분 전 알림". 긴급이 아니면 "". */
     public String urgentText() {
         if (!isUrgent()) return "";
-        String w = windowMin > 0 ? "회차 시각부터 " + windowMin + "분 안에" : (type == DAILY ? "그날 끝까지" : "다음 회차 전까지");
+        String w = isOnce() ? (toDay > 0 ? "기간 마감까지" : "마감 없음")
+                : windowMin > 0 ? "회차 시각부터 " + windowMin + "분 안에" : (type == DAILY ? "그날 끝까지" : "다음 회차 전까지");
         return "⏰ 긴급 · " + w + (warnMin > 0 ? " · 마감 " + warnMin + "분 전 알림" : "");
     }
 
@@ -502,6 +512,12 @@ public class Mission {
     public boolean isDue(long now) {
         if (!enabled || pkg == null || pkg.isEmpty()) return false;
         if (!inPeriod(now)) return false;
+        if (isOnce()) {
+            // 한 번만: 첫 회차 시각부터 끝낼 때까지(기간이 있으면 마감까지) 날이 바뀌어도 계속 할 일
+            if (finished) return false;
+            long first = nextAfterRaw(lastDone);
+            return first > 0 && now >= first;
+        }
         if (limitReached(now)) return false; // 오늘 정한 횟수를 다 했음
         if (type == AFTER) {
             if (!inWindow(minuteOfDay(now))) return false;
@@ -566,6 +582,7 @@ public class Mission {
         putCounts(all, n);
         lastDone = n;
         countDone(n);
+        if (isOnce()) finished = true;
         return n;
     }
 

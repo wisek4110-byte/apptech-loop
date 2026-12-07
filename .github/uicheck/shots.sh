@@ -44,6 +44,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity --es mission_id m14 >/dev/null; sleep 3
 scrollshots edit_raffle 8
 adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell am start -W -n $PKG/.EditActivity --es mission_id m15 >/dev/null; sleep 3
+scrollshots edit_single 8
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -n $PKG/.EditActivity >/dev/null; sleep 3
 shot edit_new_1
 adb shell input keyevent KEYCODE_BACK; sleep 1

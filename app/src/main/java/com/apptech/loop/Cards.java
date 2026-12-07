@@ -23,6 +23,7 @@ public class Cards {
 
     /** 이번 회차 설명: "13:00 회차", "1시간마다", "오늘 하루". */
     static String roundText(Mission m, long now) {
+        if (m.isOnce()) return "한 번만 하면 끝";
         if (m.type == Mission.AFTER) return "쿨타임 · 끝낸 뒤 " + m.after + "분";
         if (m.type == Mission.DAILY) return "오늘 안에";
         long p = m.prevAtOrBefore(now);
