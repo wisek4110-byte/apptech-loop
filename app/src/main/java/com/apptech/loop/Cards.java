@@ -65,12 +65,12 @@ public class Cards {
         LinearLayout tx = Ui.col(c);
         tx.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 17, true, Ui.ink(c)));
         String sub = roundText(m, now);
-        String per = m.periodText(now);
+        String dl = deadlineText(m, now);
+        String per = m.periodText(now, dl.isEmpty()); // 남은 시간을 아래 빨간 줄로 보여 주면 여기서는 뺀다
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
         if (m.maxPerDay > 0) sub += (sub.isEmpty() ? "" : " · ") + "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
         if (m.laterAt > 0 && m.laterAt >= m.dueSince(now)) sub += " · 나중에로 미룸";
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
-        String dl = deadlineText(m, now);
         if (!dl.isEmpty()) tx.addView(Ui.text(c, dl, 14, true, Ui.URGENT));
         hr.addView(tx, Ui.weight(c, 10));
         List<String> st = m.stepList();

@@ -160,7 +160,10 @@ public class Mission {
     }
 
     /** "12/1~12/20 18:00 · D-5", "12/1~12/20 18:00 · 오늘 18:00 마감 (3시간 남음)" 같은 기간 표시. 기간이 없으면 "". */
-    public String periodText(long now) {
+    public String periodText(long now) { return periodText(now, true); }
+
+    /** countdown=false 면 마감까지 남은 시간은 뺀다 (카드처럼 남은 시간을 따로 보여 주는 곳용). */
+    public String periodText(long now, boolean countdown) {
         if (fromDay == 0 && toDay == 0) return "";
         String r = (fromDay > 0 ? dayText(fromDay) + (fromMin > 0 ? " " + hm(fromMin) : "") : "")
                 + "~" + (toDay > 0 ? dayText(toDay) + (toMin < DAY_END ? " " + hm(toMin) : "") : "");
@@ -173,7 +176,7 @@ public class Mission {
             if (now >= periodEnd()) return r + " · 끝남";
             long dd = Math.round((dayStart(toDay) - dayStart(today)) / 86_400_000.0);
             if (dd > 0) return r + " · D-" + dd;
-            return r + (toMin < DAY_END ? " · 오늘 " + hm(toMin) + " 마감 (" + leftText(periodEnd() - now) + " 남음)" : " · 오늘 마지막");
+            return r + (toMin < DAY_END ? " · 오늘 " + hm(toMin) + " 마감" + (countdown ? " (" + leftText(periodEnd() - now) + " 남음)" : "") : " · 오늘 마지막");
         }
         return r;
     }
