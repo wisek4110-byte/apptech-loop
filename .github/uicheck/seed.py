@@ -64,6 +64,10 @@ if os.environ.get("EXTRA") == "1":
     cyc = int(time.mktime(time.strptime("%d 0001" % today, "%Y%m%d %H%M"))) * 1000
     add(16, pkg=apps[1], appLabel="카카오페이", title="오늘 할 일 (일부만)", type=3, times="00:01", doneMode=1,
         steps="출석체크\n행운상자\n룰렛", stepsDone="0:1", stepsKey=cyc)
+# ONLY=m16,... 이면 그 미션만 남긴다 (카드 한 장을 크게 찍을 때)
+if os.environ.get("ONLY"):
+    keep = os.environ["ONLY"].split(",")
+    ms = [m for m in ms if m["id"] in keep]
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'

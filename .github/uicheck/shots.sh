@@ -55,6 +55,39 @@ adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
 for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 85 / 100)) 150; done; sleep 1
 shot dark_main_1
 adb shell cmd uimode night no
+# 체크 항목 일부만 한 미션: 카드 크게 → '✓ 한 것' 줄 눌러서 체크 풀기 창 → 하나 풀기
+seedonly() {
+  ONLY=$1 EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech-only.xml
+  adb push /tmp/apptech-only.xml /data/local/tmp/apptech.xml >/dev/null
+  adb shell chmod 644 /data/local/tmp/apptech.xml
+  adb shell am force-stop $PKG
+  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/apptech.xml shared_prefs/apptech.xml'"
+}
+taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  XY=$(python3 - "$1" <<'PY'
+import re, sys
+x = open("/tmp/ui.xml", encoding="utf-8").read()
+for m in re.finditer(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
+    if sys.argv[1] in m.group(1):
+        a, b, c, d = map(int, m.groups()[1:])
+        print((a + c) // 2, (b + d) // 2)
+        break
+PY
+)
+  echo "tap '$1' at $XY"
+  [ -n "$XY" ] && adb shell input tap $XY
+}
+seedonly m16
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+shot partial_1
+taptext "눌러서 체크 풀기"; sleep 2
+shot partial_2
+taptext "출석체크"; sleep 2
+shot partial_3
+taptext "행운상자"; sleep 1; taptext "출석체크"; sleep 1; taptext "룰렛"; sleep 2
+shot partial_4
 adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
 emit
 exit 0
