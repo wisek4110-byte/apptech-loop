@@ -4,6 +4,7 @@ OUT=uishots; mkdir -p $OUT
 PKG=com.apptech.loop
 adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+adb shell settings put global hide_error_dialogs 1 || true # 에뮬레이터의 '응답 없음' 창이 화면을 가리지 않게
 EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech.xml
 adb push /tmp/apptech.xml /data/local/tmp/apptech.xml >/dev/null
 adb shell chmod 644 /data/local/tmp/apptech.xml
@@ -29,8 +30,51 @@ scrollshots() { # $1 이름, $2 장 수
   sleep 1; shot ${1}_1
   for k in $(seq 2 $2); do adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 22 / 100)) 400; sleep 1; shot ${1}_$k; done
 }
+seedonly() {
+  ONLY=$1 EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech-only.xml
+  adb push /tmp/apptech-only.xml /data/local/tmp/apptech.xml >/dev/null
+  adb shell chmod 644 /data/local/tmp/apptech.xml
+  adb shell am force-stop $PKG
+  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/apptech.xml shared_prefs/apptech.xml'"
+}
+findxy() { # 마지막으로 받은 화면 구조에서 $1 글자가 들어간 곳의 가운데 좌표
+  python3 - "$1" <<'PY'
+import re, sys
+try:
+    x = open("/tmp/ui.xml", encoding="utf-8").read()
+except Exception:
+    sys.exit(0)
+for m in re.finditer(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
+    if sys.argv[1] in m.group(1):
+        a, b, c, d = map(int, m.groups()[1:])
+        print((a + c) // 2, (b + d) // 2)
+        break
+PY
+}
+dumpui() {
+  rm -f /tmp/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -v "dumped to" || true
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+}
+clearanr() { # 에뮬레이터의 '응답 없음' 시스템 창이 화면을 가리면 '기다리기'를 눌러 닫는다
+  dumpui
+  W8=$(findxy "Wait")
+  if [ -n "$W8" ] && grep -q "responding" /tmp/ui.xml; then echo "시스템 응답 없음 창 닫음"; adb shell input tap $W8; sleep 2; fi
+}
+taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다
+  XY=""
+  for try in 1 2 3; do
+    dumpui
+    XY=$(findxy "$1")
+    [ -n "$XY" ] && break
+    clearanr; sleep 1
+  done
+  echo "tap '$1' at $XY"
+  [ -n "$XY" ] && adb shell input tap $XY
+}
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
+clearanr
 scrollshots main 9
 adb shell am start -W -n $PKG/.LaunchActivity -a com.apptech.loop.NEXT >/dev/null; sleep 3
 shot popup_1
@@ -56,31 +100,9 @@ for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 
 shot dark_main_1
 adb shell cmd uimode night no
 # 체크 항목 일부만 한 미션: 카드 크게 → '✓ 한 것' 줄 눌러서 체크 풀기 창 → 하나 풀기
-seedonly() {
-  ONLY=$1 EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech-only.xml
-  adb push /tmp/apptech-only.xml /data/local/tmp/apptech.xml >/dev/null
-  adb shell chmod 644 /data/local/tmp/apptech.xml
-  adb shell am force-stop $PKG
-  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/apptech.xml shared_prefs/apptech.xml'"
-}
-taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
-  XY=$(python3 - "$1" <<'PY'
-import re, sys
-x = open("/tmp/ui.xml", encoding="utf-8").read()
-for m in re.finditer(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
-    if sys.argv[1] in m.group(1):
-        a, b, c, d = map(int, m.groups()[1:])
-        print((a + c) // 2, (b + d) // 2)
-        break
-PY
-)
-  echo "tap '$1' at $XY"
-  [ -n "$XY" ] && adb shell input tap $XY
-}
 seedonly m16
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
 shot partial_1
 taptext "눌러서 체크 풀기"; sleep 2
 shot partial_2
@@ -91,6 +113,7 @@ shot partial_4
 # 나중에: 다시 알림을 꺼 둔 미션도 30분 뒤 다시 울리게 예약되는지
 seedonly m18
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
 shot later_1
 echo "now: $(adb shell date '+%H:%M:%S')"
 taptext "나중에 ↓"; sleep 1
