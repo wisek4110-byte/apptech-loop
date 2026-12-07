@@ -195,9 +195,8 @@ public class MainActivity extends Activity {
         it.setMinimumHeight(Ui.dp(c, 60));
         TextView ic = Ui.text(c, icon, 17, true, on ? 0xFF1A1400 : Ui.mute(c));
         ic.setGravity(Gravity.CENTER);
-        ic.setBackground(Ui.round(c, on ? Ui.GOLD : 0x00000000, 0, 14));
-        ic.setPadding(Ui.dp(c, 16), Ui.dp(c, 2), Ui.dp(c, 16), Ui.dp(c, 2));
-        it.addView(ic);
+        ic.setBackground(Ui.round(c, on ? Ui.GOLD : 0x00000000, 0, 16));
+        it.addView(ic, new LinearLayout.LayoutParams(Ui.dp(c, 60), Ui.dp(c, 30))); // 고른 탭은 작은 알약 모양
         TextView lb = Ui.text(c, label + (warn ? " !" : ""), 12, on, warn ? Ui.URGENT : on ? Ui.ink(c) : Ui.mute(c));
         lb.setGravity(Gravity.CENTER);
         it.addView(lb, Ui.lp(c, -2, -2, 3));

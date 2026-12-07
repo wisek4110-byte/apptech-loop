@@ -102,7 +102,7 @@ adb shell am start -W -n $PKG/.EditActivity >/dev/null; sleep 3
 shot edit_new_1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell cmd uimode night yes; sleep 2
-adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+adb shell am start -W -n $PKG/.MainActivity --ei tab 0 >/dev/null; sleep 3
 for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 25 / 100)) $CX $((H * 85 / 100)) 150; done; sleep 1
 shot dark_main_1
 adb shell cmd uimode night no
