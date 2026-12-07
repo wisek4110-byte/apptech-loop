@@ -71,10 +71,19 @@ public class Mission {
     public int doneCount = 0;       // doneDay 날 완료한 횟수
     public int doneDay = 0;
 
+    /**
+     * 실제로 쓰는 완료 기준. 체크 항목이 2개 이상이면 무엇을 했는지 앱이 알 수 없으니
+     * '앱 열면·알림 누르면 완료'로 골랐어도 항목을 통째로 체크하지 않고 한 것만 직접 체크한다
+     * (하나만 하고 나머지는 나중에 할 수 있게).
+     */
     public int doneModeEff() {
+        if (multiStep()) return DONE_MANUAL;
         if (doneMode >= 0) return doneMode;
         return stepList().isEmpty() ? DONE_OPEN : DONE_MANUAL;
     }
+
+    /** 체크 항목이 2개 이상인가. */
+    public boolean multiStep() { return stepList().size() >= 2; }
 
     // 한 번만: 한 번 끝내면 그걸로 끝 (단발 래플 응모 등). 끝낼 때까지는 기간 마감까지 계속 할 일이고 회차 시각마다 다시 알린다.
     public boolean once = false;

@@ -60,6 +60,10 @@ if os.environ.get("EXTRA") == "1":
     add(15, pkg=apps[4], appLabel="돈이돼지", title="래플 응모 (한 번)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
         once=True, doneMode=2, fromDay=today, fromMin=0,
         toDay=int(time.strftime("%Y%m%d", time.localtime(time.time() + 3 * 86400))), toMin=18 * 60)
+    # 체크 항목 3개 중 1개만 한 미션 ('앱 열면 완료'로 골랐어도 한 것만 체크) → 카드에 '✓ 한 것: 출석체크 · 눌러서 체크 풀기'
+    cyc = int(time.mktime(time.strptime("%d 0001" % today, "%Y%m%d %H%M"))) * 1000
+    add(16, pkg=apps[1], appLabel="카카오페이", title="오늘 할 일 (일부만)", type=3, times="00:01", doneMode=1,
+        steps="출석체크\n행운상자\n룰렛", stepsDone="0:1", stepsKey=cyc)
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'

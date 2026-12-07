@@ -377,7 +377,7 @@ public class MainActivity extends Activity {
             String sub = m.scheduleText();
             if (!m.stepList().isEmpty()) sub += " · 체크 " + m.stepList().size();
             if (m.nag > 0) sub += " · 다시 " + m.nag + "분";
-            if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneMode);
+            if (m.doneMode != Mission.DONE_AUTO) sub += " · " + Mission.doneModeText(m.doneModeEff());
             if (m.isOnce()) sub += " · 한 번만";
             if (m.isUrgent()) sub += " · " + m.urgentText();
             if (m.maxPerDay > 0) sub += " · " + m.limitText(now);

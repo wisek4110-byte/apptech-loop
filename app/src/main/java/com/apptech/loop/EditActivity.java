@@ -408,7 +408,9 @@ public class EditActivity extends Activity {
         }
         doneKind.check(200 + m.doneMode + 1);
         root.addView(doneKind);
-        root.addView(hint("잘못 완료됐으면 첫 화면이나 팝업의 '되돌리기'로 10분 안에 되돌릴 수 있어요."));
+        root.addView(hint("체크 항목이 2개 이상이면 앱을 열거나 알림을 눌러도 다 한 것으로 치지 않아요. "
+                + "한 것만 체크하고 나머지는 '나중에'로 미루면 돼요 (한 번에 다 했으면 '다 했어요'). "
+                + "잘못 체크한 항목은 카드의 '✓ 한 것' 줄을 눌러서 풀고, 잘못 완료됐으면 '되돌리기'로 10분 안에 되돌려요."));
 
         root.addView(label("안 했으면 다시 알림"));
         nagBtn = valueBtn();

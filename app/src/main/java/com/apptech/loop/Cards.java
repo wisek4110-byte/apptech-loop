@@ -19,6 +19,8 @@ public class Cards {
         /** 카드 안에 '나중에' 버튼을 둘지 (팝업은 카드 밖에 따로 둔다). */
         default boolean canLater() { return false; }
         default void later(Mission m) { }
+        /** 항목 체크로 미션이 다 채워져 완료됐을 때 (되돌리기를 보여 주는 화면용). */
+        default void completed(Mission m) { changed(); }
     }
 
     /** 이번 회차 설명: "13:00 회차", "1시간마다", "오늘 하루". */
@@ -133,9 +135,18 @@ public class Cards {
             firstRow = false;
         }
         if (!doneNames.isEmpty()) {
+            // 한 것은 한 줄로 접고, 잘못 체크했으면 눌러서 하나씩 풀 수 있게
             StringBuilder b = new StringBuilder("✓ 한 것: ");
             for (int i = 0; i < doneNames.size(); i++) b.append(i == 0 ? "" : ", ").append(doneNames.get(i));
-            box.addView(Ui.text(c, b.toString(), 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 6));
+            b.append("  · 눌러서 체크 풀기");
+            android.widget.TextView dt = Ui.text(c, b.toString(), 13, false, Ui.mute(c));
+            dt.setGravity(Gravity.CENTER_VERTICAL);
+            dt.setMinHeight(Ui.dp(c, 40));
+            dt.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Ui.dark(c) ? 0x33FFFFFF : 0x22000000),
+                    null, Ui.round(c, 0xFFFFFFFF, 0, 8))); // 눌렀을 때 줄 안쪽만 물결
+            dt.setOnClickListener(v -> uncheck(c, m, act));
+            box.addView(dt, Ui.lp(c, -1, -2, 2));
         }
 
         // 버튼: 열기 (+ 항목이 2개 이상이면 '다 했어요')
@@ -165,15 +176,40 @@ public class Cards {
         return box;
     }
 
-    /** 항목 횟수를 delta 만큼 바꾼다. */
+    /** 한 것으로 체크한 항목 중 골라서 체크를 푼다. */
+    static void uncheck(final Context c, final Mission m, final Actions act) {
+        long now = System.currentTimeMillis();
+        final List<Integer> idx = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < m.stepList().size(); i++) {
+            if (!m.stepDone(i, now)) continue;
+            idx.add(i);
+            names.add(m.stepLabel(i) + (m.stepTarget(i) > 1 ? " (" + m.stepTarget(i) + "번)" : ""));
+        }
+        if (idx.isEmpty()) return;
+        new android.app.AlertDialog.Builder(c)
+                .setTitle("아직 안 한 항목으로 되돌리기")
+                .setItems(names.toArray(new String[0]), (d, w) -> {
+                    int i = idx.get(w);
+                    change(c, m.id, i, -m.stepTarget(i), act);
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    /** 항목 횟수를 delta 만큼 바꾼다. 이걸로 마지막 항목이 채워져 미션이 완료되면 되돌릴 수 있게 기록한다. */
     static void change(Context c, String id, int idx, int delta, Actions act) {
         List<Mission> l = Store.load(c);
         Mission x = Store.find(l, id);
         if (x == null) return;
         long t = System.currentTimeMillis();
+        boolean completes = delta > 0 && x.stepsLeft(t) == 1 && !x.stepDone(idx, t)
+                && x.stepCount(idx, t) + delta >= x.stepTarget(idx);
+        if (completes) Store.keepUndo(c, x);
         x.setCount(idx, x.stepCount(idx, t) + delta, t);
         Store.save(c, l);
         Scheduler.refresh(c, false);
-        act.changed();
+        if (completes) act.completed(x);
+        else act.changed();
     }
 }

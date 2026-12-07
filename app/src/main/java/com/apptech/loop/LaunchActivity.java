@@ -113,6 +113,11 @@ public class LaunchActivity extends Activity {
                 render();
             }
             public void changed() { render(); }
+            public void completed(Mission m) {
+                justDone = m.name();
+                tapDoneId = null;
+                render();
+            }
         };
 
         // 방금 완료 처리한 것 되돌리기
