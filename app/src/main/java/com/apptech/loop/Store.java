@@ -142,11 +142,59 @@ public class Store {
                 cur.doneCount = b.doneCount; // 하루 횟수도 완료 전으로
                 cur.doneDay = b.doneDay;
                 cur.finished = b.finished; // 한 번만 미션의 '끝냄'도
+                // 열어서 완료됐던 것도 원래 자리로 (되돌린 뒤 '열어 본 미션'으로 뒤로 밀리거나 다시 알림이 빠지지 않게)
+                cur.lastOpen = b.lastOpen;
+                cur.laterAt = b.laterAt;
                 save(c, list);
                 return true;
             }
         }
         return false;
+    }
+
+    // ---------- 백업: 미션 목록을 글자로 복사해 두었다가 다시 붙여 넣기 ----------
+    static final String BACKUP_HEAD = "앱테크루프 백업 v1\n";
+
+    public static String backupText(Context c) {
+        return BACKUP_HEAD + toJsonArray(load(c));
+    }
+
+    /** 백업 글에서 미션 목록을 읽는다. 백업이 아니거나 미션이 없으면 null. */
+    public static List<Mission> parseBackup(String text) {
+        if (text == null) return null;
+        int at = text.indexOf('[');
+        int end = text.lastIndexOf(']');
+        if (at < 0 || end < at) return null;
+        List<Mission> l = fromJsonArray(text.substring(at, end + 1));
+        List<Mission> ok = new ArrayList<>();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (Mission m : l) {
+            if (m.pkg == null || m.pkg.isEmpty()) continue;
+            if (!ids.add(m.id)) m.id = UUID.randomUUID().toString();
+            ok.add(m);
+        }
+        return ok.isEmpty() ? null : ok;
+    }
+
+    /** 미션을 복제한다: 설정만 그대로, 완료 기록은 새로. */
+    public static Mission copyOf(Mission src) {
+        List<Mission> one = new ArrayList<>();
+        one.add(src);
+        Mission m = fromJsonArray(toJsonArray(one)).get(0);
+        m.id = UUID.randomUUID().toString();
+        m.lastDone = 0;
+        m.stepsDone = "";
+        m.stepsKey = 0;
+        m.dailyDone = "";
+        m.dailyKey = 0;
+        m.lastOpen = 0;
+        m.laterAt = 0;
+        m.doneCount = 0;
+        m.doneDay = 0;
+        m.finished = false;
+        m.main = false;
+        m.tpl = false;
+        return m;
     }
 
     public static Mission find(List<Mission> list, String id) {

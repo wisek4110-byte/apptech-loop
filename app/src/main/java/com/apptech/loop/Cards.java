@@ -44,11 +44,11 @@ public class Cards {
     /** "나중에로 미룸 · 10:30 다시 알림". 이번 회차에 미루지 않았거나 다시 앞줄로 돌아왔으면 "". */
     static String laterText(Mission m, long now) {
         if (!m.laterNow(now) || !m.deferred(now)) return "";
-        long r = m.nagAt(now);
+        long r = m.nextAlertAt(now);
         return "나중에로 미룸" + (r > 0 ? " · " + MainActivity.clock(r) + " 다시 알림" : "");
     }
 
-    /** '나중에' 버튼에 붙일 말: "30분 뒤 다시 알림". 활동 시간 밖이라 다시 안 울리면 "". */
+    /** '나중에' 버튼에 붙일 말: "30분 뒤 다시 알림". 오늘 다시 안 울리면(활동 시간 끝·마감) "". */
     static String laterHint(Mission m, long now) {
         long t = m.laterAlertAt(now);
         return t > 0 ? Mission.leftText(t - now) + " 뒤 다시 알림" : "";

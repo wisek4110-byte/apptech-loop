@@ -3,6 +3,7 @@ package com.apptech.loop;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -23,8 +24,12 @@ import java.util.UUID;
 
 /** 미션 추가/수정: 앱 고르기 + 언제 열지. */
 public class EditActivity extends Activity {
+    /** 이 id 의 미션을 복제해서 새 미션으로 연다. */
+    public static final String EXTRA_COPY = "copy_from";
+
     private Mission m;
-    private boolean isNew;
+    private boolean isNew, copied;
+    private String initialSig;  // 처음 연 상태 (저장 안 하고 나갈 때 물어보려고)
     private LinearLayout root, everyBox, timesBox, afterBox, dailyBox, timesList, periodBox;
     private Button appBtn, everyBtn, offsetBtn, dailyBtn, afterBtn, nagBtn, startBtn, endBtn, fromBtn, toBtn;
     private EditText title, link;
@@ -57,11 +62,50 @@ public class EditActivity extends Activity {
         m = id == null ? null : Store.find(list, id);
         isNew = m == null;
         if (isNew) {
-            m = new Mission();
-            m.id = UUID.randomUUID().toString();
+            String from = getIntent().getStringExtra(EXTRA_COPY);
+            Mission src = from == null ? null : Store.find(list, from);
+            if (src != null) {
+                // 복제: 설정은 그대로, 이름 뒤에 (복사)
+                m = Store.copyOf(src);
+                m.title = (m.title == null || m.title.trim().isEmpty() ? "" : m.title.trim() + " ") + "(복사)";
+                copied = true;
+            } else {
+                m = new Mission();
+                m.id = UUID.randomUUID().toString();
+            }
         }
         build();
-        if (isNew) Ui.pickApp(this, this::setApp);
+        initialSig = formSig();
+        if (isNew && !copied) Ui.pickApp(this, this::setApp);
+    }
+
+    /** 화면에 고른 값 전체 (바뀌었는지 보려고). */
+    private String formSig() {
+        return m.pkg + "|" + title.getText() + "|" + link.getText() + "|" + kind.getCheckedRadioButtonId()
+                + "|" + doneKind.getCheckedRadioButtonId() + "|" + vHours + "," + vOffset + "," + vTimes + "," + vDaily
+                + "," + vAfter + "," + vNag + "," + vStart + "," + vEnd + "|" + period.isChecked() + "," + vFrom + ","
+                + vFromMin + "," + vTo + "," + vToMin + "|" + urgentCb.isChecked() + "," + vWindow + "," + vWarn
+                + "|" + onceCb.isChecked() + "," + restart + "|" + vMax + "," + todayEdited + "," + vToday
+                + "|" + main.isChecked() + "|" + collectSteps();
+    }
+
+    private boolean changed() {
+        return initialSig != null && !initialSig.equals(formSig());
+    }
+
+    /** 나가기: 고친 게 있으면 저장할지 묻는다 (뒤로 가기로 날아가지 않게). */
+    private void leave() {
+        if (!changed()) { finish(); return; }
+        new AlertDialog.Builder(this).setMessage("고친 내용을 저장할까요?")
+                .setPositiveButton("저장", (d, w) -> save())
+                .setNegativeButton("저장 안 함", (d, w) -> finish())
+                .setNeutralButton("계속 고치기", null)
+                .show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        leave();
     }
 
     /** 래플 빠른 채우기. single=true 면 마감 전까지 한 번만 응모하면 끝(단발), 아니면 기간 동안 매일. */
@@ -133,22 +177,7 @@ public class EditActivity extends Activity {
         boolean daily = kind != null && kind.getCheckedRadioButtonId() - 100 == Mission.DAILY;
         windowBtn.setText(vWindow == 0 ? "마감: " + (daily ? "그날 끝까지" : "다음 회차 전까지") : "마감: 회차 시각부터 " + span(vWindow) + " 안에");
         warnBtn.setText(vWarn == 0 ? "마감 임박 알림 끔" : "마감 " + span(vWarn) + " 전에 한 번 더 알림");
-        // 더 보기 설정: 펼침 상태와, 기본값에서 바꾼 것 한 줄
-        if (advSum != null) {
-            advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
-            advArrow.setText(advOpen ? "▴" : "▾");
-            List<String> on = new ArrayList<>();
-            int kt = kind == null ? m.type : kind.getCheckedRadioButtonId() - 100;
-            if (vMax > 0 && kt != Mission.DAILY && !(onceCb != null && onceCb.isChecked())) on.add("하루 " + vMax + "번");
-            int dm = doneKind == null ? m.doneMode : doneKind.getCheckedRadioButtonId() - 200 - 1;
-            if (dm >= Mission.DONE_TAP && dm <= Mission.DONE_MANUAL) on.add(Mission.doneModeText(dm));
-            if (vStart != 7 * 60 || vEnd != 23 * 60 + 59) on.add("활동 " + Mission.hm(vStart) + "~" + Mission.hm(vEnd));
-            if (link != null && !link.getText().toString().trim().isEmpty()) on.add("링크");
-            if (main != null && main.isChecked()) on.add("메인 앱");
-            advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 완료 기준 · 활동 시간 · 링크 · 메인 앱"
-                    : "바꾼 것: " + String.join(" · ", on));
-            advSum.setTextColor(on.isEmpty() ? Ui.mute(this) : Ui.ink(this));
-        }
+        refreshAdv();
         // 정해진 시각 목록
         Collections.sort(vTimes);
         timesList.removeAllViews();
@@ -172,6 +201,24 @@ public class EditActivity extends Activity {
             r.addView(x, xp);
             timesList.addView(r, Ui.lp(c, -1, -2, 6));
         }
+    }
+
+    /** 더 보기 설정: 펼침 상태와, 기본값에서 바꾼 것 한 줄. */
+    private void refreshAdv() {
+        if (advSum == null) return;
+        advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
+        advArrow.setText(advOpen ? "▴" : "▾");
+        List<String> on = new ArrayList<>();
+        int kt = kind == null ? m.type : kind.getCheckedRadioButtonId() - 100;
+        if (vMax > 0 && kt != Mission.DAILY && !(onceCb != null && onceCb.isChecked())) on.add("하루 " + vMax + "번");
+        int dm = doneKind == null ? m.doneMode : doneKind.getCheckedRadioButtonId() - 200 - 1;
+        if (dm >= Mission.DONE_TAP && dm <= Mission.DONE_MANUAL) on.add(Mission.doneModeText(dm));
+        if (vStart != 7 * 60 || vEnd != 23 * 60 + 59) on.add("활동 " + Mission.hm(vStart) + "~" + Mission.hm(vEnd));
+        if (link != null && !link.getText().toString().trim().isEmpty()) on.add("링크");
+        if (main != null && main.isChecked()) on.add("메인 앱");
+        advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 완료 기준 · 활동 시간 · 링크 · 메인 앱"
+                : "바꾼 것: " + String.join(" · ", on));
+        advSum.setTextColor(on.isEmpty() ? Ui.mute(this) : Ui.ink(this));
     }
 
     /** 90 → "1시간 30분", 120 → "2시간", 45 → "45분". */
@@ -233,7 +280,7 @@ public class EditActivity extends Activity {
         int bp = Ui.dp(c, 12);
         bar.setPadding(bp, Ui.dp(c, 8), bp, Ui.dp(c, 8));
         Button cancel = Ui.button(c, "취소", false);
-        cancel.setOnClickListener(v -> finish());
+        cancel.setOnClickListener(v -> leave());
         bar.addView(cancel, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(c, 52)));
         Button saveBar = Ui.button(c, "저장", true);
         saveBar.setTextSize(17);
@@ -246,9 +293,10 @@ public class EditActivity extends Activity {
         getWindow().setStatusBarColor(Ui.bg(c));
         getWindow().setNavigationBarColor(Ui.card(c));
 
-        root.addView(Ui.text(c, isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
+        root.addView(Ui.text(c, copied ? "미션 복제" : isNew ? "미션 추가" : "미션 수정", 26, true, Ui.ink(c)));
+        if (copied) root.addView(hint("설정을 그대로 가져왔어요. 이름·시각을 고친 뒤 저장하세요."), Ui.lp(c, -1, -2, 6));
 
-        if (isNew) {
+        if (isNew && !copied) {
             root.addView(hint("빠르게 채우기 — 채운 뒤 아래에서 고칠 수 있어요"), Ui.lp(c, -1, -2, 10));
             Button manbo = Ui.button(c, "만보기 · 저녁 " + Store.MANBO_TIME + " 한 번", false);
             manbo.setTextSize(14);
@@ -534,12 +582,24 @@ public class EditActivity extends Activity {
         LinearLayout ot = card(advBox, "그 밖에");
         ot.addView(sub("바로 갈 링크", 8));
         link = Ui.input(c, m.link, "비우면 앱 첫 화면");
+        link.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int n) { }
+            public void onTextChanged(CharSequence s, int a, int b, int n) { }
+            public void afterTextChanged(android.text.Editable e) { refreshAdv(); }
+        });
         ot.addView(link, Ui.lp(c, -1, -2, 6));
         ot.addView(hint("앱의 이벤트 화면에서 '공유'로 복사한 링크를 붙이면 그 화면으로 바로 열려요."), Ui.lp(c, -1, -2, 4));
         main = option(ot, "메인 앱 — 할 일이 없을 때 돌아갈 앱 (하나만)", m.main, 10);
         main.setOnCheckedChangeListener((v, on) -> refreshValues());
 
         if (!isNew) {
+            Button dup = Ui.button(c, "복제해서 새 미션 만들기", false);
+            dup.setOnClickListener(v -> {
+                if (changed() && !save()) return; // 고친 게 있으면 먼저 저장하고 복제
+                startActivity(new Intent(c, EditActivity.class).putExtra(EXTRA_COPY, m.id));
+                finish();
+            });
+            root.addView(dup, Ui.lp(c, -1, -2, 28));
             Button del = Ui.button(c, "이 미션 삭제", false);
             del.setTextColor(Ui.URGENT);
             del.setOnClickListener(v -> new AlertDialog.Builder(c).setMessage("이 미션을 지울까요?")
@@ -551,7 +611,7 @@ public class EditActivity extends Activity {
                         Scheduler.refresh(c, false);
                         finish();
                     }).setNegativeButton("취소", null).show());
-            root.addView(del, Ui.lp(c, -1, -2, 28));
+            root.addView(del, Ui.lp(c, -1, -2, 8));
         }
 
         kind.setOnCheckedChangeListener((g, id) -> showKind());
@@ -639,10 +699,11 @@ public class EditActivity extends Activity {
         }
     }
 
-    private void save() {
+    /** 저장하고 닫는다. 빠진 게 있어서 못 하면 false. */
+    private boolean save() {
         if (m.pkg.isEmpty()) {
             Toast.makeText(this, "열 앱을 먼저 골라 주세요", Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
         m.title = title.getText().toString().trim();
         m.type = Math.max(0, kind.getCheckedRadioButtonId() - 100);
@@ -677,7 +738,7 @@ public class EditActivity extends Activity {
             m.toMin = vTo > 0 ? vToMin : Mission.DAY_END;
             if (m.fromDay > 0 && m.toDay > 0 && m.periodEnd() <= m.periodStart()) {
                 Toast.makeText(this, "마감이 시작보다 빨라요", Toast.LENGTH_SHORT).show();
-                return;
+                return false;
             }
         } else {
             m.fromDay = 0;
@@ -687,13 +748,23 @@ public class EditActivity extends Activity {
         }
         if (m.type == Mission.TIMES && m.timeList().isEmpty()) {
             Toast.makeText(this, "'+ 시각 추가'로 시각을 하나 이상 골라 주세요", Toast.LENGTH_SHORT).show();
-            return;
+            return false;
         }
 
         List<Mission> list = Store.load(this);
         Mission old = Store.find(list, m.id);
         if (old != null) {
+            // 편집하는 사이 알림·팝업에서 바뀐 기록은 최신 것으로 (열 때 상태로 덮어쓰지 않게)
             m.lastDone = old.lastDone;
+            m.lastOpen = old.lastOpen;
+            m.laterAt = old.laterAt;
+            m.enabled = old.enabled;
+            if (m.steps.equals(old.steps)) {
+                m.stepsDone = old.stepsDone;
+                m.stepsKey = old.stepsKey;
+                m.dailyDone = old.dailyDone;
+                m.dailyKey = old.dailyKey;
+            }
             m.doneCount = old.doneCount; // 편집하는 사이 완료한 횟수도 그대로
             m.doneDay = old.doneDay;
             if (todayEdited) m.setDoneToday(vToday, System.currentTimeMillis());
@@ -719,5 +790,6 @@ public class EditActivity extends Activity {
         Scheduler.refresh(this, false);
         Toast.makeText(this, "저장했어요", Toast.LENGTH_SHORT).show();
         finish();
+        return true;
     }
 }

@@ -389,7 +389,7 @@ public class MainActivity extends Activity {
             if (!m.enabled || m.pkg.isEmpty()) continue;
             if (m.isDue(now)) {
                 // 지금 할 일에 이미 있음. '나중에'로 미룬 것은 다시 알릴 시각을 보여 준다
-                long r = m.laterNow(now) && m.deferred(now) ? m.nagAt(now) : -1;
+                long r = m.laterNow(now) && m.deferred(now) ? m.nextAlertAt(now) : -1;
                 if (r > 0) up.add(new long[]{r, i, 1});
                 continue;
             }
@@ -521,7 +521,7 @@ public class MainActivity extends Activity {
         } else {
             boolean byDue = Store.getFlag(c, "orderByDue", false);
             root.addView(caption(byDue ? "지금은 먼저 밀린 미션부터 열어요 (설정 탭에서 바꿔요)"
-                    : "이 순서대로 루프를 돌아요 · 왼쪽 ≡를 끌어서 순서 바꾸기 · 눌러서 고치기"), Ui.lp(c, -1, -2, 14));
+                    : "이 순서대로 루프를 돌아요 · 왼쪽 ≡를 끌어서 순서 바꾸기 · 눌러서 고치기 · 길게 눌러 복제·삭제"), Ui.lp(c, -1, -2, 14));
         }
         final LinearLayout mlist = Ui.col(c);
         root.addView(mlist, Ui.lp(c, -1, -2, 0));
@@ -620,7 +620,37 @@ public class MainActivity extends Activity {
         });
         r.addView(sw);
         r.setOnClickListener(v -> startActivity(new Intent(c, EditActivity.class).putExtra(Scheduler.EXTRA_ID, m.id)));
+        r.setOnLongClickListener(v -> { rowMenu(m); return true; });
         return r;
+    }
+
+    /** 미션 줄을 길게 누르면: 고치기 · 복제 · 켜기/끄기 · 삭제. */
+    private void rowMenu(final Mission m) {
+        final Context c = this;
+        String[] items = {"고치기", "복제해서 새 미션 만들기", m.enabled ? "끄기" : "켜기", "삭제"};
+        new android.app.AlertDialog.Builder(c).setTitle(m.name()).setItems(items, (d, w) -> {
+            if (w == 0) {
+                startActivity(new Intent(c, EditActivity.class).putExtra(Scheduler.EXTRA_ID, m.id));
+            } else if (w == 1) {
+                startActivity(new Intent(c, EditActivity.class).putExtra(EditActivity.EXTRA_COPY, m.id));
+            } else if (w == 2) {
+                List<Mission> l2 = Store.load(c);
+                Mission x = Store.find(l2, m.id);
+                if (x != null) { x.enabled = !x.enabled; Store.save(c, l2); }
+                Scheduler.refresh(c, false);
+                render();
+            } else {
+                new android.app.AlertDialog.Builder(c).setMessage(m.name() + " 미션을 지울까요?")
+                        .setPositiveButton("삭제", (d2, w2) -> {
+                            List<Mission> l2 = Store.load(c);
+                            Mission x = Store.find(l2, m.id);
+                            if (x != null) l2.remove(x);
+                            Store.save(c, l2);
+                            Scheduler.refresh(c, false);
+                            render();
+                        }).setNegativeButton("취소", null).show();
+            }
+        }).show();
     }
 
     // ================= 설정 탭 =================
@@ -674,6 +704,30 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        // 알림 시험: 소리·진동이 어떻게 나는지 바로 들어 보기
+        LinearLayout tr = Ui.row(c);
+        Button t1 = Ui.button(c, "보통 알림 시험", false);
+        t1.setTextSize(13);
+        t1.setOnClickListener(v -> testNoti(false));
+        tr.addView(t1, Ui.weight(c, 0));
+        Button t2 = Ui.button(c, "긴급 알림 시험", false);
+        t2.setTextSize(13);
+        t2.setTextColor(Ui.URGENT);
+        t2.setOnClickListener(v -> testNoti(true));
+        tr.addView(t2, Ui.weight(c, 8));
+        al.addView(tr, Ui.lp(c, -1, -2, 16));
+        Button snd = Ui.button(c, "소리·진동 바꾸기 ›", false);
+        snd.setTextSize(13);
+        snd.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        });
+        al.addView(snd, Ui.lp(c, -1, -2, 6));
+        al.addView(caption("'미션 시간 알림'·'긴급 미션 알림'마다 소리·진동을 따로 고를 수 있어요."), Ui.lp(c, -1, -2, 4));
+
         section("순서", 24);
         LinearLayout or = Ui.cardBox(c, Ui.card(c));
         root.addView(or, Ui.lp(c, -1, -2, 8));
@@ -684,11 +738,72 @@ public class MainActivity extends Activity {
                     Scheduler.refresh(c, false);
                 });
 
+        section("백업", 24);
+        LinearLayout bk = Ui.cardBox(c, Ui.card(c));
+        root.addView(bk, Ui.lp(c, -1, -2, 8));
+        bk.addView(Ui.text(c, "휴대폰을 바꾸거나 앱을 다시 깔 때 미션을 옮겨요. '미션 복사'를 누른 뒤 카톡 '나와의 채팅'이나 메모에 붙여 두었다가, 새 휴대폰에서 그 글을 통째로 복사하고 '붙여 넣어 되살리기'를 누르세요.",
+                13, false, Ui.mute(c)));
+        LinearLayout brow = Ui.row(c);
+        Button bcopy = Ui.button(c, "미션 복사", false);
+        bcopy.setTextSize(13);
+        bcopy.setOnClickListener(v -> {
+            int n = Store.load(c).size();
+            android.content.ClipboardManager cm = c.getSystemService(android.content.ClipboardManager.class);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("앱테크 루프 백업", Store.backupText(c)));
+            Toast.makeText(c, "미션 " + n + "개를 복사했어요. 메모나 카톡에 붙여 두세요.", Toast.LENGTH_LONG).show();
+        });
+        brow.addView(bcopy, Ui.weight(c, 0));
+        Button bpaste = Ui.button(c, "붙여 넣어 되살리기", false);
+        bpaste.setTextSize(13);
+        bpaste.setOnClickListener(v -> restore());
+        brow.addView(bpaste, Ui.weight(c, 8));
+        bk.addView(brow, Ui.lp(c, -1, -2, 10));
+
         section("알아 두기", 24);
         root.addView(Ui.text(c, "· 긴급 미션은 메인 앱보다 먼저, 마감이 빠른 것부터 떠요.\n"
-                + "· '나중에'로 미룬 미션은 다시 알림 간격 뒤에(꺼 뒀으면 30분 뒤) 다시 울려요.\n"
+                + "· '나중에'로 미룬 미션은 다시 알림 간격 뒤에(꺼 뒀으면 30분 뒤) 다시 울려요. 알림의 '나중에' 버튼으로도 돼요.\n"
                 + "· 놓친 미션은 그날 자정까지 '할 일'에 남아 있어요.\n"
                 + "· 언제 '했다'로 칠지는 미션마다 정해요.", 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 8));
+    }
+
+    /** 시험 알림. 알림이 꺼져 있으면 켜는 곳으로. */
+    private void testNoti(boolean urgent) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (!nm.areNotificationsEnabled()) {
+            Toast.makeText(this, "알림이 꺼져 있어요. 위의 '알림 허용'부터 켜 주세요.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Scheduler.test(this, urgent);
+        Toast.makeText(this, "알림을 보냈어요. 소리가 안 나면 '소리·진동 바꾸기'에서 확인하세요.", Toast.LENGTH_SHORT).show();
+    }
+
+    /** 복사해 둔 백업 글로 미션 목록을 되살린다 (지금 목록과 바꿈). */
+    private void restore() {
+        final Context c = this;
+        android.content.ClipboardManager cm = c.getSystemService(android.content.ClipboardManager.class);
+        CharSequence txt = null;
+        try {
+            if (cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0)
+                txt = cm.getPrimaryClip().getItemAt(0).coerceToText(c);
+        } catch (Exception ignored) {
+        }
+        final List<Mission> got = Store.parseBackup(txt == null ? null : txt.toString());
+        if (got == null) {
+            Toast.makeText(c, "복사한 백업 글이 없어요. '미션 복사'로 만든 글 전체를 먼저 복사해 주세요.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int missing = 0;
+        for (Mission m : got) if (c.getPackageManager().getLaunchIntentForPackage(m.pkg) == null) missing++;
+        int cur = Store.load(c).size();
+        new android.app.AlertDialog.Builder(c).setTitle("미션 " + got.size() + "개 되살리기")
+                .setMessage((cur > 0 ? "지금 있는 미션 " + cur + "개는 이걸로 바뀌어요." : "백업한 미션을 불러와요.")
+                        + (missing > 0 ? "\n이 휴대폰에 없는 앱의 미션 " + missing + "개는 '앱을 찾을 수 없음'으로 보여요 — 눌러서 앱을 다시 고르세요." : ""))
+                .setPositiveButton("되살리기", (d, w) -> {
+                    Store.save(c, got);
+                    Scheduler.refresh(c, false);
+                    Toast.makeText(c, "미션 " + got.size() + "개를 되살렸어요", Toast.LENGTH_SHORT).show();
+                    switchTab(TAB_MISSIONS);
+                }).setNegativeButton("취소", null).show();
     }
 
     interface OnToggle { void on(boolean on); }

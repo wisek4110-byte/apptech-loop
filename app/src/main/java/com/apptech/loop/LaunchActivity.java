@@ -24,6 +24,7 @@ public class LaunchActivity extends Activity {
     private FrameLayout dim;
     private String tapDoneId;   // 알림을 눌러서 바로 완료 처리한 미션
     private String justDone;    // 이 팝업에서 방금 완료 처리한 미션 이름 (되돌리기용)
+    private String focusId;     // 알림에 보였던 미션: 팝업에서 그것부터 보여 준다
     private final java.util.Set<String> skipped = new java.util.HashSet<>(); // 이 팝업에서 '나중에'로 넘긴 미션
 
     @Override
@@ -44,9 +45,15 @@ public class LaunchActivity extends Activity {
             go(Store.find(list, in.getStringExtra(Scheduler.EXTRA_ID)), true);
             return;
         }
+        // 알림에 보였던 미션 (알림을 띄운 뒤 순서가 바뀌었어도 그 미션을 다룬다)
+        String shownId = in.getStringExtra(Scheduler.EXTRA_ID);
+        focusId = shownId;
         if (!Store.getFlag(this, "popup", true)) {
-            List<Mission> q = Store.queue(this, list, System.currentTimeMillis());
-            if (!q.isEmpty()) go(q.get(0), true);
+            long now = System.currentTimeMillis();
+            List<Mission> q = Store.queue(this, list, now);
+            Mission shown = shownId == null ? null : Store.find(list, shownId);
+            if (shown != null && shown.isDue(now)) go(shown, true);
+            else if (!q.isEmpty()) go(q.get(0), true);
             else go(Store.mainMission(list), false); // 할 일이 없으면 메인 앱으로 복귀
             return;
         }
@@ -55,8 +62,9 @@ public class LaunchActivity extends Activity {
         if (b == null && !in.getBooleanExtra("auto", false)) {
             long now = System.currentTimeMillis();
             List<Mission> q = Store.queue(this, list, now);
-            if (!q.isEmpty() && q.get(0).doneModeEff() == Mission.DONE_TAP) {
-                Mission f = q.get(0);
+            // 알림에 보인 미션이 있으면 그것만 (이미 끝냈으면 아무것도 완료하지 않음)
+            Mission f = shownId != null ? Store.find(list, shownId) : (q.isEmpty() ? null : q.get(0));
+            if (f != null && f.isDue(now) && f.doneModeEff() == Mission.DONE_TAP) {
                 Store.keepUndo(this, f);
                 f.finishCycle(now);
                 Store.save(this, list);
@@ -166,10 +174,12 @@ public class LaunchActivity extends Activity {
             col.addView(later, Ui.lp(this, -1, -2, 8));
         } else {
             // 이번에 보여 줄 미션: 이 팝업에서 '나중에'로 넘기지 않은 것 중 첫 번째
+            // 알림에 보였던 미션이 아직 할 일이면 그것부터 (알림과 팝업이 다른 미션을 보여 주지 않게)
             Mission cur = null;
+            if (focusId != null) for (Mission m : q) if (m.id.equals(focusId) && !skipped.contains(m.id)) cur = m;
             int rest = 0;
             for (Mission m : q) {
-                if (skipped.contains(m.id)) continue;
+                if (skipped.contains(m.id) || m == cur) continue;
                 if (cur == null) cur = m; else rest++;
             }
             if (cur == null) {

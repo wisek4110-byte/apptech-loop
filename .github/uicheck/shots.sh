@@ -37,15 +37,15 @@ seedonly() {
   adb shell am force-stop $PKG
   adb shell "run-as $PKG sh -c 'cp /data/local/tmp/apptech.xml shared_prefs/apptech.xml'"
 }
-findxy() { # 마지막으로 받은 화면 구조에서 $1 글자가 들어간 곳의 가운데 좌표
-  python3 - "$1" <<'PY'
+findxy() { # 마지막으로 받은 화면 구조에서 $1 글자가 들어간 곳의 가운데 좌표 ($2=exact 면 글자가 똑같은 것만)
+  python3 - "$1" "$2" <<'PY'
 import re, sys
 try:
     x = open("/tmp/ui.xml", encoding="utf-8").read()
 except Exception:
     sys.exit(0)
 for m in re.finditer(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
-    if sys.argv[1] in m.group(1):
+    if (m.group(1) == sys.argv[1]) if sys.argv[2] == "exact" else (sys.argv[1] in m.group(1)):
         a, b, c, d = map(int, m.groups()[1:])
         print((a + c) // 2, (b + d) // 2)
         break
@@ -61,11 +61,11 @@ clearanr() { # 에뮬레이터의 '응답 없음' 시스템 창이 화면을 가
   W8=$(findxy "Wait")
   if [ -n "$W8" ] && grep -q "responding" /tmp/ui.xml; then echo "시스템 응답 없음 창 닫음"; adb shell input tap $W8; sleep 2; fi
 }
-taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다
+taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다 ($2=exact 면 글자가 똑같은 것)
   XY=""
   for try in 1 2 3; do
     dumpui
-    XY=$(findxy "$1")
+    XY=$(findxy "$1" "$2")
     [ -n "$XY" ] && break
     clearanr; sleep 1
   done
@@ -79,7 +79,7 @@ scrollshots main 5
 adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
 scrollshots missions 7
 adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 3
-scrollshots settings 3
+scrollshots settings 4
 adb shell am start -W -n $PKG/.LaunchActivity -a com.apptech.loop.NEXT >/dev/null; sleep 3
 shot popup_1
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -128,6 +128,49 @@ shot later_2
 sleep 2
 shot later_3
 adb shell dumpsys alarm | grep -B1 -A4 "com.apptech.loop" | grep -E "origWhen|when=|RTC|ALARM" | head -10
+# 미션 줄 길게 누르기 → 복제 → 이름을 고친 뒤 뒤로 가기 (저장할지 묻기) → 저장
+adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
+clearanr
+dumpui; XY=$(findxy "출석 (다시 알림 끔)")
+echo "long-press at $XY"
+[ -n "$XY" ] && adb shell input swipe $XY $XY 1200
+sleep 2; shot rowmenu_1
+taptext "복제해서"; sleep 3
+shot copy_1
+taptext "(복사)"; sleep 1
+adb shell input keyevent KEYCODE_MOVE_END; adb shell input text "2"; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1
+dumpui; grep -q "고친 내용을 저장할까요" /tmp/ui.xml || { adb shell input keyevent KEYCODE_BACK; sleep 2; }
+shot copy_2
+taptext "저장" exact; sleep 3
+shot copy_3
+# 알림의 '나중에' 버튼: 앱을 열지 않고 바로 미루기
+seedonly m18
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+shot noti_1
+echo "now: $(adb shell date '+%H:%M:%S')"
+taptext "나중에" exact; sleep 1
+shot noti_2
+sleep 2
+shot noti_3
+adb shell cmd statusbar collapse; sleep 1
+adb shell dumpsys alarm | grep -B1 -A4 "com.apptech.loop" | grep -E "origWhen|when=|RTC|ALARM" | head -10
+# 설정: 알림 시험 · 백업
+adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 3
+clearanr
+taptext "긴급 알림 시험"; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+shot testnoti_1
+adb shell cmd statusbar collapse; sleep 1
+for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 150; done; sleep 1
+taptext "미션 복사"; sleep 1
+shot backup_1
+taptext "붙여 넣어 되살리기"; sleep 2
+shot backup_2
+taptext "취소" exact; sleep 1
 adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
 emit
 exit 0

@@ -619,10 +619,33 @@ public class Mission {
         return inWindow(minuteOfDay(t)) ? t : -1;
     }
 
-    /** 지금 '나중에'를 누르면 다시 알릴 시각. 활동 시간 밖이면 -1. */
+    /**
+     * 지금 할 일인 이 미션이 다음에 다시 울릴 시각: 다시 알림(마감 전까지만), 마감 임박 알림,
+     * 같은 날 다음 회차(한 번만 미션은 날이 바뀌어도) 중 가장 이른 것. 없으면 -1.
+     */
+    public long nextAlertAt(long now) {
+        if (!isDue(now)) return -1;
+        long t = nagAt(now);
+        long ex = expiresAt(now);
+        if (ex > 0 && t >= ex) t = -1; // 마감이 먼저 오면 그 다시 알림은 안 울림
+        long w = warnAt(now);
+        if (w > now && (t < 0 || w < t)) t = w;
+        if (type != AFTER) {
+            long nx = nextAfter(now);
+            if (nx > 0 && (isOnce() || day(nx) == day(now)) && (t < 0 || nx < t)) t = nx;
+        }
+        return t;
+    }
+
+    /** 지금 '나중에'를 누르면 다시 울릴 시각. 없으면 -1. */
     public long laterAlertAt(long now) {
-        long t = now + (nag > 0 ? nag : LATER_MIN) * 60_000L;
-        return inWindow(minuteOfDay(t)) ? t : -1;
+        long keep = laterAt;
+        laterAt = now;
+        try {
+            return nextAlertAt(now);
+        } finally {
+            laterAt = keep;
+        }
     }
 
     /**

@@ -32,6 +32,8 @@ public class Scheduler {
     public static final String ACT_ONE = "com.apptech.loop.ONE";
     public static final String ACT_SKIP = "com.apptech.loop.SKIP";
     public static final String ACT_ALARM = "com.apptech.loop.ALARM";
+    public static final String ACT_LATER = "com.apptech.loop.LATER";
+    static final int TEST_ID = 8;
 
     static void ensureChannel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -212,14 +214,16 @@ public class Scheduler {
                 : "지금 할 일 " + q.size() + "개";
         title += mu > 0 ? " · 알림 꺼짐 ~" + MainActivity.clock(mu)
                 : (urgentFirst ? " — 놓치면 다시 못 해요" : " — 누르면 이번에 할 것 보기");
+        String lat = Cards.laterText(first, now);
         String text = "다음: " + first.name() + (fex > 0 ? " · " + MainActivity.clockEnd(fex) + " 마감" : "")
+                + (lat.isEmpty() ? "" : " · " + lat)
                 + (first.remaining(now).isEmpty() ? "" : " — " + String.join(", ", first.remaining(now)));
         Notification.Builder b = new Notification.Builder(c, alert ? (urgentAlert ? CH_URGENT : CH) : CH_QUIET)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString().trim()))
-                .setContentIntent(launchPi(c, ACT_NEXT, null, 10))
+                .setContentIntent(launchPi(c, ACT_NEXT, first.id, 10)) // 누르면 완료인 미션: 알림에 보인 그 미션을 완료
                 .setOnlyAlertOnce(!alert)
                 // 긴급은 알람 카테고리: 방해금지에서 '알람 허용'이면 그대로 울린다
                 .setCategory(urgentFirst ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
@@ -234,11 +238,15 @@ public class Scheduler {
         Intent skip = new Intent(c, AlarmReceiver.class).setAction(ACT_SKIP).putExtra(EXTRA_ID, first.id);
         b.addAction(new Notification.Action.Builder(null, first.stepList().isEmpty() ? "했어요 ✓" : "다 했어요 ✓",
                 PendingIntent.getBroadcast(c, 11, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        // 나중에: 이 미션은 뒤로 보내고 다시 알림 (알림을 열지 않고 바로)
+        Intent later = new Intent(c, AlarmReceiver.class).setAction(ACT_LATER).putExtra(EXTRA_ID, first.id);
+        b.addAction(new Notification.Action.Builder(null, "나중에",
+                PendingIntent.getBroadcast(c, 14, later, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        // 버튼은 세 개까지: 메인 앱이 따로 있으면 '메인', 없으면 '1시간 끄기'
         if (main != null && !main.id.equals(first.id)) {
             b.addAction(new Notification.Action.Builder(null, "메인: " + main.appLabel,
                     launchPi(c, ACT_MAIN, null, 12)).build());
-        }
-        if (mu == 0) {
+        } else if (mu == 0) {
             Intent mute = new Intent(c, AlarmReceiver.class).setAction(ACT_MUTE).putExtra("min", 60);
             b.addAction(new Notification.Action.Builder(null, "1시간 끄기",
                     PendingIntent.getBroadcast(c, 13, mute, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
@@ -303,13 +311,16 @@ public class Scheduler {
         Store.save(c, list);
         CrashLog.note("나중에: " + m.name());
         refresh(c, false);
-        return m.isDue(now) ? m.nagAt(now) : -1;
+        return m.nextAlertAt(now);
     }
 
     /** '나중에'를 누른 뒤 보여 줄 짧은 안내. */
     public static void laterToast(Context c, Mission m, long at) {
-        String msg = at > 0 ? MainActivity.clock(at) + "에 다시 알려요 (" + Mission.leftText(at - System.currentTimeMillis()) + " 뒤)"
-                : "활동 시간 밖이라 다시 알림은 없어요";
+        long now = System.currentTimeMillis();
+        long ex = m.expiresAt(now);
+        String msg = at > 0 ? MainActivity.clock(at) + "에 다시 알려요 (" + Mission.leftText(at - now) + " 뒤)"
+                : ex > 0 && m.isDue(now) ? MainActivity.clockEnd(ex) + " 마감 전에는 다시 안 울려요 · 할 일 목록에는 남아요"
+                : "오늘은 다시 안 울려요 (활동 시간 끝) · 할 일 목록에는 남아요";
         android.widget.Toast.makeText(c, m.name() + " · " + msg, android.widget.Toast.LENGTH_SHORT).show();
     }
 
@@ -329,9 +340,32 @@ public class Scheduler {
         List<Mission> list = Store.load(c);
         Mission m = Store.find(list, id);
         if (m == null) return;
-        Store.keepUndo(c, m);
-        m.finishCycle(System.currentTimeMillis());
-        Store.save(c, list);
+        long now = System.currentTimeMillis();
+        // 오래된 알림·화면에서 누른 경우: 이미 끝냈거나 아직 차례가 아니면 다시 세지 않는다
+        // (쿨타임이 처음부터 다시 돌거나 하루 횟수가 두 번 세지지 않게)
+        if (m.isDue(now)) {
+            Store.keepUndo(c, m);
+            m.finishCycle(now);
+            Store.save(c, list);
+        }
         refresh(c, false);
+    }
+
+    /** 알림이 어떻게 울리는지 시험 (urgent=긴급 알림 채널). */
+    public static void test(Context c, boolean urgent) {
+        ensureChannel(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        Notification.Builder b = new Notification.Builder(c, urgent ? CH_URGENT : CH)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(urgent ? "⏰ 긴급 알림 시험" : "알림 시험")
+                .setContentText(urgent ? "마감이 있는 긴급 미션은 이렇게 울려요." : "미션 시각이 되면 이렇게 울려요.")
+                .setStyle(new Notification.BigTextStyle().bigText((urgent ? "마감이 있는 긴급 미션은 이렇게 울려요."
+                        : "미션 시각이 되면 이렇게 울려요.") + "\n소리·진동은 설정 탭의 '소리·진동 바꾸기'에서 고를 수 있어요."))
+                .setCategory(urgent ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setTimeoutAfter(60_000L)
+                .setShowWhen(true);
+        if (urgent) b.setColor(Ui.URGENT);
+        nm.notify(TEST_ID, b.build());
     }
 }
