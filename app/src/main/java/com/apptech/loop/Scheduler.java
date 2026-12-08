@@ -200,6 +200,8 @@ public class Scheduler {
             all.append(i == 0 ? "▶ " : "· ").append(m.isUrgent() ? "⏰ " : "").append(m.name());
             long mex = m.isUrgent() ? m.expiresAt(now) : -1;
             if (mex > 0) all.append(" (").append(MainActivity.clockEnd(mex)).append(" 마감)");
+            String ml = Cards.laterText(m, now); // 나중에로 미룬 것: 언제 다시 울리는지
+            if (!ml.isEmpty()) all.append(" · ").append(ml);
             List<String> rest = m.remaining(now);
             if (!rest.isEmpty()) all.append(" — 남은 것: ").append(String.join(", ", rest));
             all.append('\n');

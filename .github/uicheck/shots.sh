@@ -166,11 +166,12 @@ adb shell cmd statusbar expand-notifications; sleep 2
 shot testnoti_1
 adb shell cmd statusbar collapse; sleep 1
 for k in 1 2 3 4 5 6; do adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 150; done; sleep 1
-taptext "미션 복사"; sleep 1
+taptext "미션 복사" exact; sleep 1
 shot backup_1
-taptext "붙여 넣어 되살리기"; sleep 2
+taptext "붙여 넣어 되살리기" exact; sleep 2
 shot backup_2
-taptext "취소" exact; sleep 1
+taptext "되살리기" exact; sleep 3
+shot backup_3
 adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
 emit
 exit 0
