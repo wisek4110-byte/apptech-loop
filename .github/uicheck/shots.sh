@@ -179,6 +179,33 @@ taptext "정각마다 처음부터" exact; sleep 2
 shot order_1
 adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
 shot order_2
+# 완료 기준 '열고 돌아오면 물어보기': 열기 → 알림 → 돌아오면 묻기 → 일부만 → 한 것 고르기
+seedonly m20
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
+shot ask_0
+taptext "하나머니 열기"; sleep 4
+adb shell cmd statusbar expand-notifications; sleep 2
+shot ask_noti
+adb shell cmd statusbar collapse; sleep 1
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+shot ask_1
+taptext "일부만 했어요" exact; sleep 2
+shot ask_2
+taptext "머니다트" exact; sleep 1
+taptext "확인" exact; sleep 2
+shot ask_3
+# 완료 기준 '앱 열면 완료': 체크 항목 3개도 한꺼번에
+seedonly m21
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
+taptext "하나머니 열기"; sleep 4
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+shot openall_1
+adb shell am start -W -n $PKG/.EditActivity --es mission_id m21 >/dev/null; sleep 3
+for k in 1 2 3 4; do adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 150; done; sleep 1
+shot openall_edit
+adb shell input keyevent KEYCODE_BACK; sleep 1
 # 마감 임박 알림: 맨 위 + 제목
 seedonly m19,m00,m18
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3

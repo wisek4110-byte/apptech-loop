@@ -42,6 +42,7 @@ public class EditActivity extends Activity {
     private int vFromMin, vToMin, vWindow, vWarn, vMax, vToday;
     private boolean todayEdited;
     private LinearLayout urgentBox, maxBox;
+    private TextView doneEff; // 완료 기준이 실제로 어떻게 동작하는지 한 줄
     private Button windowBtn, warnBtn, maxBtn, todayBtn, fromTimeBtn, toTimeBtn;
     private CheckBox urgentCb, onceCb, quietCb;
     private boolean quietTouched; // 사용자가 '조용히'를 직접 눌렀으면 이름으로 자동으로 바꾸지 않는다
@@ -181,6 +182,7 @@ public class EditActivity extends Activity {
         windowBtn.setText(vWindow == 0 ? "마감: " + (daily ? "그날 끝까지" : "다음 회차 전까지") : "마감: 회차 시각부터 " + span(vWindow) + " 안에");
         warnBtn.setText(vWarn == 0 ? "마감 임박 끔 (맨 위로 안 올라옴)" : "마감 " + span(vWarn) + " 전에 맨 위로 + 한 번 알림");
         refreshAdv();
+        refreshDone();
         // 정해진 시각 목록
         Collections.sort(vTimes);
         timesList.removeAllViews();
@@ -206,6 +208,13 @@ public class EditActivity extends Activity {
         }
     }
 
+    /** 완료 기준 한 줄: 고른 기준과 체크 항목 수로 실제 동작을 보여 준다. */
+    private void refreshDone() {
+        if (doneEff == null || doneKind == null || stepsBox == null) return;
+        int n = collectSteps().isEmpty() ? 0 : collectSteps().split("\n").length;
+        doneEff.setText("→ " + Mission.doneEffText(doneKind.getCheckedRadioButtonId() - 200 - 1, n));
+    }
+
     /** 더 보기 설정: 펼침 상태와, 기본값에서 바꾼 것 한 줄. */
     private void refreshAdv() {
         if (advSum == null) return;
@@ -214,12 +223,10 @@ public class EditActivity extends Activity {
         List<String> on = new ArrayList<>();
         int kt = kind == null ? m.type : kind.getCheckedRadioButtonId() - 100;
         if (vMax > 0 && kt != Mission.DAILY && !(onceCb != null && onceCb.isChecked())) on.add("하루 " + vMax + "번");
-        int dm = doneKind == null ? m.doneMode : doneKind.getCheckedRadioButtonId() - 200 - 1;
-        if (dm >= Mission.DONE_TAP && dm <= Mission.DONE_MANUAL) on.add(Mission.doneModeText(dm));
         if (vStart != 7 * 60 || vEnd != 23 * 60 + 59) on.add("활동 " + Mission.hm(vStart) + "~" + Mission.hm(vEnd));
         if (link != null && !link.getText().toString().trim().isEmpty()) on.add("링크");
         if (main != null && main.isChecked()) on.add("메인 앱");
-        advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 완료 기준 · 활동 시간 · 링크 · 메인 앱"
+        advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 활동 시간 · 링크 · 메인 앱"
                 : "바꾼 것: " + String.join(" · ", on));
         advSum.setTextColor(on.isEmpty() ? Ui.mute(this) : Ui.ink(this));
     }
@@ -533,6 +540,32 @@ public class EditActivity extends Activity {
         addStep.setOnClickListener(v -> addStepRow("", 1, false, true));
         ck.addView(addStep, Ui.lp(c, -1, -2, 8));
 
+        // ---- 언제 '했다'로 칠까요 (체크리스트 바로 아래: 항목 수에 따라 동작이 달라 보이게) ----
+        LinearLayout dk = card(root, "언제 '했다'로 칠까요");
+        doneKind = new RadioGroup(c);
+        String[] dn = {
+                "자동 — 체크 항목 없으면 앱 열면, 있으면 직접 체크",
+                "알림(팝업) 누르면 바로 완료",
+                "앱을 열면 완료 — 체크 항목도 한꺼번에",
+                "앱을 열고 돌아오면 '다 했어요?' 물어보기",
+                "직접 체크하거나 '다 했어요'를 눌러야 완료"};
+        int[] dv = {Mission.DONE_AUTO, Mission.DONE_TAP, Mission.DONE_OPEN, Mission.DONE_ASK, Mission.DONE_MANUAL};
+        for (int i = 0; i < dv.length; i++) {
+            RadioButton r = new RadioButton(c);
+            r.setId(200 + dv[i] + 1);
+            r.setText(dn[i]);
+            r.setTextColor(Ui.ink(c));
+            r.setTextSize(15);
+            r.setMinHeight(Ui.dp(c, 44));
+            doneKind.addView(r);
+        }
+        doneKind.check(200 + m.doneMode + 1);
+        doneKind.setOnCheckedChangeListener((g, id) -> refreshValues());
+        dk.addView(doneKind, Ui.lp(c, -1, -2, 4));
+        doneEff = Ui.text(c, "", 14, true, Ui.ink(c));
+        dk.addView(doneEff, Ui.lp(c, -1, -2, 6));
+        dk.addView(hint("잘못 완료하면 할 일 탭의 '되돌리기'(10분 안)나 카드의 '✓ 한 것' 줄로 풀어요."), Ui.lp(c, -1, -2, 4));
+
         // ---- 더 보기 설정 (자주 안 바꾸는 것): 접어 두고, 바꾼 게 있으면 한 줄로 보여 준다 ----
         LinearLayout advRow = Ui.row(c);
         advRow.setBackground(Ui.press(c, Ui.round(c, Ui.card(c), Ui.line(c), 16)));
@@ -566,28 +599,6 @@ public class EditActivity extends Activity {
                 null, nv -> { vToday = nv; todayEdited = true; refreshValues(); }));
         maxBox.addView(todayBtn, Ui.lp(c, -1, -2, 6));
 
-        LinearLayout dk = card(advBox, "언제 '했다'로 칠까요");
-        doneKind = new RadioGroup(c);
-        String[] dn = {
-                "자동 — 체크 항목 없으면 앱 열면, 있으면 직접 체크",
-                "알림(팝업) 누르면 바로 완료",
-                "앱을 열면 완료",
-                "직접 체크하거나 '다 했어요'를 눌러야 완료"};
-        int[] dv = {Mission.DONE_AUTO, Mission.DONE_TAP, Mission.DONE_OPEN, Mission.DONE_MANUAL};
-        for (int i = 0; i < dv.length; i++) {
-            RadioButton r = new RadioButton(c);
-            r.setId(200 + dv[i] + 1);
-            r.setText(dn[i]);
-            r.setTextColor(Ui.ink(c));
-            r.setTextSize(15);
-            r.setMinHeight(Ui.dp(c, 44));
-            doneKind.addView(r);
-        }
-        doneKind.check(200 + m.doneMode + 1);
-        doneKind.setOnCheckedChangeListener((g, id) -> refreshValues());
-        dk.addView(doneKind, Ui.lp(c, -1, -2, 4));
-        dk.addView(hint("체크 항목이 2개 이상이면 앱을 열거나 알림을 눌러도 다 한 것으로 치지 않아요. 잘못 완료하면 '되돌리기'."),
-                Ui.lp(c, -1, -2, 4));
 
         LinearLayout ac = card(advBox, "활동 시간");
         ac.addView(hint("정각·쿨타임 알림과 '다시 알림'은 이 시간 안에서만 울려요."), Ui.lp(c, -1, -2, 4));
@@ -673,11 +684,17 @@ public class EditActivity extends Activity {
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48));
         dp.leftMargin = Ui.dp(c, 6);
         r.addView(del, dp);
-        del.setOnClickListener(v -> stepsBox.removeView(r));
+        del.setOnClickListener(v -> { stepsBox.removeView(r); refreshDone(); });
+        name.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int n) { }
+            public void onTextChanged(CharSequence s, int a, int b, int n) { }
+            public void afterTextChanged(android.text.Editable e) { refreshDone(); }
+        });
         r.setTag(new Object[]{name, cnt, day});
         r.setBackgroundColor(Ui.bg(c));
         stepsBox.addView(r, Ui.lp(c, -1, -2, 6));
         DragSort.attach(stepsBox, r, h, null);
+        refreshDone();
         if (focus) name.requestFocus();
     }
 
@@ -747,7 +764,7 @@ public class EditActivity extends Activity {
         m.steps = newSteps;
         m.main = main.isChecked();
         m.doneMode = doneKind.getCheckedRadioButtonId() - 200 - 1;
-        if (m.doneMode < Mission.DONE_AUTO || m.doneMode > Mission.DONE_MANUAL) m.doneMode = Mission.DONE_AUTO;
+        if (m.doneMode < Mission.DONE_AUTO || m.doneMode > Mission.DONE_ASK) m.doneMode = Mission.DONE_AUTO;
         m.urgent = urgentCb.isChecked() && m.type != Mission.AFTER;
         m.quiet = quietCb.isChecked();
         m.once = onceCb.isChecked() && m.type != Mission.AFTER;

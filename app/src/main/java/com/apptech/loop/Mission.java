@@ -50,6 +50,7 @@ public class Mission {
     public static final int DONE_TAP = 0;    // 알림(팝업)을 누른 순간
     public static final int DONE_OPEN = 1;   // 앱을 연 순간
     public static final int DONE_MANUAL = 2; // 직접 체크하거나 '다 했어요'를 눌러야
+    public static final int DONE_ASK = 3;    // 앱을 열고 돌아오면 '다 했어요?'를 묻는다 (알림으로도)
     public int doneMode = DONE_AUTO;
 
     /**
@@ -74,14 +75,36 @@ public class Mission {
     public int doneDay = 0;
 
     /**
-     * 실제로 쓰는 완료 기준. 체크 항목이 2개 이상이면 무엇을 했는지 앱이 알 수 없으니
-     * '앱 열면·알림 누르면 완료'로 골랐어도 항목을 통째로 체크하지 않고 한 것만 직접 체크한다
-     * (하나만 하고 나머지는 나중에 할 수 있게).
+     * 실제로 쓰는 완료 기준. 직접 고른 것은 체크 항목이 여러 개여도 그대로 따른다
+     * ('앱 열면 완료'면 항목까지 한꺼번에 완료). 자동이면 항목이 없을 때만 앱 열면 완료, 있으면 직접 체크.
      */
     public int doneModeEff() {
-        if (multiStep()) return DONE_MANUAL;
-        if (doneMode >= 0) return doneMode;
-        return stepList().isEmpty() ? DONE_OPEN : DONE_MANUAL;
+        return effMode(doneMode, stepList().size());
+    }
+
+    static int effMode(int mode, int steps) {
+        if (mode >= DONE_TAP && mode <= DONE_ASK) return mode;
+        return steps == 0 ? DONE_OPEN : DONE_MANUAL;
+    }
+
+    /** 완료 기준이 실제로 어떻게 동작하는지 한 줄 (미션 수정 화면용). */
+    public static String doneEffText(int mode, int steps) {
+        String all = steps >= 2 ? " — 체크 항목 " + steps + "개 모두 한꺼번에" : "";
+        switch (effMode(mode, steps)) {
+            case DONE_TAP: return "알림·팝업을 누르면 바로 완료" + all;
+            case DONE_OPEN: return "앱을 열면 바로 완료" + all;
+            case DONE_ASK: return "앱을 열고 이 앱으로 돌아오면 '다 했어요?'를 물어요"
+                    + (steps >= 2 ? ". 일부만 했으면 한 것만 골라요" : "") + ". 알림에서도 답할 수 있어요";
+            default: return steps >= 2 ? "한 것만 직접 체크해요 (다 했으면 '다 했어요')" : "직접 체크하거나 '다 했어요'를 눌러야 완료";
+        }
+    }
+
+    /** '다 했어요?'는 연 뒤 이 시간 안에만 묻는다. */
+    public static final long ASK_MAX = 3 * 3_600_000L;
+
+    /** askAt 에 열었던 이 미션에 '다 했어요?'를 물을 차례인가: 같은 회차이고 아직 안 끝냈고 너무 오래되지 않았으면. */
+    public boolean askPending(long askAt, long now) {
+        return askAt > 0 && now >= askAt && now - askAt < ASK_MAX && isDue(now) && askAt >= dueSince(now);
     }
 
     /** 체크 항목이 2개 이상인가. */
@@ -102,6 +125,7 @@ public class Mission {
             case DONE_TAP: return "알림 누르면 완료";
             case DONE_OPEN: return "앱 열면 완료";
             case DONE_MANUAL: return "직접 체크해야 완료";
+            case DONE_ASK: return "열고 돌아오면 물어봄";
             default: return "자동";
         }
     }

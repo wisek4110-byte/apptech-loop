@@ -233,6 +233,62 @@ public class Cards {
                 .show();
     }
 
+    /**
+     * '다 했어요?' 묻기 ('열고 돌아오면 물어보기' 미션). 다 했어요 / 일부만 했어요(한 것 고르기) / 아직이요.
+     * after: 답한 뒤 화면 다시 그리기.
+     */
+    static android.app.AlertDialog askDone(final Context c, final Mission m, final Runnable after) {
+        long now = System.currentTimeMillis();
+        final List<String> rest = m.remaining(now);
+        boolean multi = m.multiStep() && rest.size() >= 2;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(c)
+                .setTitle(m.name() + " · 다 했어요?")
+                .setMessage(multi ? "남은 것: " + String.join(", ", rest)
+                        : "앱에서 미션을 끝냈으면 '다 했어요'를 눌러 주세요.")
+                .setPositiveButton("다 했어요 ✓", (d, w) -> {
+                    Scheduler.markDone(c, m.id);
+                    after.run();
+                })
+                .setNegativeButton("아직이요", null);
+        if (multi) b.setNeutralButton("일부만 했어요", (d, w) -> pickDone(c, m.id, after));
+        return b.show();
+    }
+
+    /** 남은 항목 중 한 것만 골라 체크한다. 다 고르면 미션 완료(되돌리기 가능). */
+    static void pickDone(final Context c, final String id, final Runnable after) {
+        long now = System.currentTimeMillis();
+        Mission m = Store.find(Store.load(c), id);
+        if (m == null || !m.isDue(now)) return;
+        final List<Integer> idx = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < m.stepList().size(); i++) {
+            if (m.stepDone(i, now)) continue;
+            idx.add(i);
+            names.add(m.stepLabel(i) + (m.stepTarget(i) > 1 ? " (" + m.stepTarget(i) + "번)" : ""));
+        }
+        if (idx.isEmpty()) return;
+        final boolean[] on = new boolean[idx.size()];
+        new android.app.AlertDialog.Builder(c)
+                .setTitle("한 것만 골라 주세요")
+                .setMultiChoiceItems(names.toArray(new String[0]), on, (d, w, ch) -> on[w] = ch)
+                .setPositiveButton("확인", (d, w) -> {
+                    List<Mission> l = Store.load(c);
+                    Mission x = Store.find(l, id);
+                    if (x == null) return;
+                    long t = System.currentTimeMillis();
+                    int n = 0;
+                    for (boolean v : on) if (v) n++;
+                    if (n == 0) return;
+                    if (n >= x.stepsLeft(t)) Store.keepUndo(c, x); // 다 채우면 완료: 되돌릴 수 있게
+                    for (int k = 0; k < on.length; k++) if (on[k]) x.setStep(idx.get(k), true, t);
+                    Store.save(c, l);
+                    Scheduler.refresh(c, false);
+                    after.run();
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
     /** 항목 횟수를 delta 만큼 바꾼다. 이걸로 마지막 항목이 채워져 미션이 완료되면 되돌릴 수 있게 기록한다. */
     static void change(Context c, String id, int idx, int delta, Actions act) {
         List<Mission> l = Store.load(c);

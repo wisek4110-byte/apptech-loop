@@ -25,6 +25,7 @@ public class LaunchActivity extends Activity {
     private String tapDoneId;   // 알림을 눌러서 바로 완료 처리한 미션
     private String justDone;    // 이 팝업에서 방금 완료 처리한 미션 이름 (되돌리기용)
     private String focusId;     // 알림에 보였던 미션: 팝업에서 그것부터 보여 준다
+    private boolean askMode;    // '다 했어요?' 알림에서 열림
     private final java.util.Set<String> skipped = new java.util.HashSet<>(); // 이 팝업에서 '나중에'로 넘긴 미션
 
     @Override
@@ -48,7 +49,10 @@ public class LaunchActivity extends Activity {
         // 알림에 보였던 미션 (알림을 띄운 뒤 순서가 바뀌었어도 그 미션을 다룬다)
         String shownId = in.getStringExtra(Scheduler.EXTRA_ID);
         focusId = shownId;
-        if (!Store.getFlag(this, "popup", true)) {
+        // '다 했어요?' 알림에서 왔으면: 그 미션 카드를 보여 주고 한 것만 체크하게 (팝업을 꺼 뒀어도)
+        askMode = Scheduler.ACT_ASK.equals(act);
+        if (askMode) Scheduler.clearAsk(this);
+        if (!askMode && !Store.getFlag(this, "popup", true)) {
             long now = System.currentTimeMillis();
             List<Mission> q = Store.queue(this, list, now);
             Mission shown = shownId == null ? null : Store.find(list, shownId);
@@ -59,7 +63,7 @@ public class LaunchActivity extends Activity {
         }
 
         // '알림 누르면 완료' 미션은 누른 순간 완료로 기록 (자동으로 뜬 팝업은 제외)
-        if (b == null && !in.getBooleanExtra("auto", false)) {
+        if (!askMode && b == null && !in.getBooleanExtra("auto", false)) {
             long now = System.currentTimeMillis();
             List<Mission> q = Store.queue(this, list, now);
             // 알림에 보인 미션이 있으면 그것만 (이미 끝냈으면 아무것도 완료하지 않음)
@@ -205,7 +209,9 @@ public class LaunchActivity extends Activity {
             } else {
                 final Mission show = cur;
                 final boolean hasNext = rest > 0;
-                col.addView(Ui.text(this, (show.imminent(now) ? "⏰ 마감 임박 · " + MainActivity.clockEnd(show.expiresAt(now)) + " 마감" : "이번에 할 것") + (hasNext ? " · 뒤에 " + rest + "개 더" : ""),
+                String head = askMode && show.id.equals(focusId) ? (show.multiStep() ? "다 했어요? 한 것을 체크해 주세요" : "다 했어요? 했으면 체크해 주세요")
+                        : show.imminent(now) ? "⏰ 마감 임박 · " + MainActivity.clockEnd(show.expiresAt(now)) + " 마감" : "이번에 할 것";
+                col.addView(Ui.text(this, head + (hasNext ? " · 뒤에 " + rest + "개 더" : ""),
                         15, true, Color.WHITE), Ui.lp(this, -1, -2, 0));
                 col.addView(Cards.build(this, show, now, true, glass(Cards.tint(this, show, now, Ui.goldBg(this))), act), Ui.lp(this, -1, -2, 8));
 

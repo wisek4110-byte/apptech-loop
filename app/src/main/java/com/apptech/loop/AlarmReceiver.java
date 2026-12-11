@@ -25,6 +25,10 @@ public class AlarmReceiver extends BroadcastReceiver {
             if (m != null) Scheduler.laterToast(c, m, at);
             return;
         }
+        if (Scheduler.ACT_ASK_NO.equals(a)) {
+            Scheduler.clearAsk(c); // '다 했어요?'에 '아직': 이번엔 그만 묻고 평소처럼 다시 알림
+            return;
+        }
         if (Scheduler.ACT_MUTE.equals(a)) {
             int min = i.getIntExtra("min", 60);
             Scheduler.setMute(c, System.currentTimeMillis() + min * 60_000L);

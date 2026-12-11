@@ -232,6 +232,27 @@ public class Store {
         return null;
     }
 
+    // ---------- '다 했어요?' (열고 돌아오면 물어보기) ----------
+    public static void setAsk(Context c, String id, long at) {
+        prefs(c).edit().putString("askId", id).putLong("askAt", at).apply();
+    }
+
+    public static void clearAsk(Context c) {
+        prefs(c).edit().remove("askId").remove("askAt").apply();
+    }
+
+    /** 지금 '다 했어요?'를 물을 미션. 없거나 이미 끝냈거나 오래됐으면 null. */
+    public static Mission askMission(Context c, List<Mission> list, long now) {
+        String id = prefs(c).getString("askId", null);
+        if (id == null) return null;
+        Mission m = find(list, id);
+        return m != null && m.askPending(prefs(c).getLong("askAt", 0), now) ? m : null;
+    }
+
+    public static long askAt(Context c) {
+        return prefs(c).getLong("askAt", 0);
+    }
+
     // ---------- 할 일 순서 ----------
     /** Mission.ORDER_LIST · ORDER_HOURLY · ORDER_DUE. 예전 '먼저 밀린 미션부터' 스위치를 켰으면 ORDER_DUE. */
     public static int orderMode(Context c) {

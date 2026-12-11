@@ -31,6 +31,9 @@ public class Scheduler {
     public static final String ACT_ALARM = "com.apptech.loop.ALARM";
     public static final String ACT_LATER = "com.apptech.loop.LATER";
     static final int TEST_ID = 8;
+    static final int ASK_ID = 9;
+    public static final String ACT_ASK = "com.apptech.loop.ASK";        // '다 했어요?'에 답하는 팝업
+    public static final String ACT_ASK_NO = "com.apptech.loop.ASK_NO";  // '아직': 묻지 않기
 
     static void ensureChannel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -147,6 +150,11 @@ public class Scheduler {
         if (sound) CrashLog.note("알림 소리" + (r.imminent ? " (마감 임박)" : ""));
 
         show(c, q, Store.mainMission(list), sound);
+        if (Store.askMission(c, list, now) == null) {
+            // 이미 끝냈거나 오래된 '다 했어요?'는 치운다
+            c.getSystemService(NotificationManager.class).cancel(ASK_ID);
+            if (Store.askAt(c) > 0) Store.clearAsk(c);
+        }
 
         if (sound && Store.getFlag(c, "autoOpen", false) && Settings.canDrawOverlays(c)) {
             PowerManager pm = c.getSystemService(PowerManager.class);
@@ -273,15 +281,23 @@ public class Scheduler {
             // 연 시각을 기록. 체크리스트가 있는 미션은 체크를 다 해야 완료, 없는 미션은 열면 완료.
             List<Mission> l = Store.load(c);
             Mission x = Store.find(l, m.id);
+            boolean ask = false;
             if (x != null) {
                 long now = System.currentTimeMillis();
-                // 완료 기준이 '직접 체크'가 아니면 연 순간 완료 (알림 누르면 완료인 미션도 앱을 열면 완료)
-                if (markDone && x.doneModeEff() != Mission.DONE_MANUAL && x.isDue(now)) {
+                int eff = x.doneModeEff();
+                // '앱 열면 완료'·'알림 누르면 완료'는 연 순간 완료 (체크 항목이 여러 개면 한꺼번에)
+                if (markDone && x.isDue(now) && (eff == Mission.DONE_OPEN || eff == Mission.DONE_TAP)) {
                     Store.keepUndo(c, x);
                     x.finishCycle(now);
                 }
+                // '열고 돌아오면 물어보기': 완료로 치지 않고, 돌아오면(또는 알림에서) 다 했는지 묻는다
+                if (markDone && x.isDue(now) && eff == Mission.DONE_ASK) {
+                    Store.setAsk(c, x.id, now);
+                    ask = true;
+                }
                 x.lastOpen = now;
                 Store.save(c, l);
+                if (ask) showAsk(c, x);
             }
             refresh(c, false);
         }
@@ -340,6 +356,37 @@ public class Scheduler {
             Store.save(c, list);
         }
         refresh(c, false);
+    }
+
+    /** '다 했어요?' 알림 (소리 없이). 앱에서 미션을 끝낸 뒤 알림을 내려서 바로 답할 수 있게. */
+    static void showAsk(Context c, Mission m) {
+        ensureChannel(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        boolean multi = m.multiStep();
+        Intent yes = new Intent(c, AlarmReceiver.class).setAction(ACT_SKIP).putExtra(EXTRA_ID, m.id);
+        Intent no = new Intent(c, AlarmReceiver.class).setAction(ACT_ASK_NO).putExtra(EXTRA_ID, m.id);
+        Notification.Builder b = new Notification.Builder(c, CH_QUIET)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(m.name() + " · 다 했어요?")
+                .setContentText(multi ? "다 했으면 '다 했어요 ✓' · 일부만 했으면 '일부만'에서 한 것만 체크"
+                        : "다 했으면 '다 했어요 ✓'를 눌러 주세요")
+                .setContentIntent(launchPi(c, ACT_ASK, m.id, 15))
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setTimeoutAfter(Mission.ASK_MAX)
+                .setShowWhen(true);
+        b.addAction(new Notification.Action.Builder(null, "다 했어요 ✓",
+                PendingIntent.getBroadcast(c, 16, yes, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        if (multi) b.addAction(new Notification.Action.Builder(null, "일부만", launchPi(c, ACT_ASK, m.id, 17)).build());
+        b.addAction(new Notification.Action.Builder(null, "아직",
+                PendingIntent.getBroadcast(c, 18, no, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        nm.notify(ASK_ID, b.build());
+    }
+
+    /** '다 했어요?'를 그만 묻는다. */
+    public static void clearAsk(Context c) {
+        Store.clearAsk(c);
+        c.getSystemService(NotificationManager.class).cancel(ASK_ID);
     }
 
     /** 알림이 어떻게 울리는지 시험. */

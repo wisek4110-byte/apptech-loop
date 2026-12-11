@@ -116,6 +116,20 @@ public class MainActivity extends Activity {
         Scheduler.refresh(this, false);
         h.removeCallbacks(tick);
         h.post(tick);
+        maybeAsk();
+    }
+
+    private android.app.AlertDialog askDlg;
+
+    /** '열고 돌아오면 물어보기' 미션을 열었다가 돌아왔으면 다 했는지 한 번 묻는다. */
+    private void maybeAsk() {
+        if (askDlg != null && askDlg.isShowing()) return;
+        long now = System.currentTimeMillis();
+        Mission m = Store.askMission(this, Store.load(this), now);
+        if (m == null || now - Store.askAt(this) < 3000) return; // 여는 도중에 다시 보이는 경우는 빼고
+        Scheduler.clearAsk(this); // 한 번만 묻는다 ('아직이요'면 평소처럼 다시 알림)
+        CrashLog.note("다 했어요? 묻기");
+        askDlg = Cards.askDone(this, m, this::render);
     }
 
     @Override

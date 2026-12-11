@@ -71,6 +71,11 @@ if os.environ.get("EXTRA") == "1":
     # 마감 임박: 40분 뒤 마감, 60분 전부터 임박 → 지금 맨 위
     add(19, pkg=apps[4], appLabel="돈이돼지", title="래플 (마감 임박)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
         steps="래플 응모", fromDay=today, fromMin=0, toDay=today, toMin=min(1439, nowmin + 40))
+    # 완료 기준: 열고 돌아오면 물어보기 / 앱 열면 한꺼번에 완료 (체크 항목 3개)
+    add(20, pkg=apps[0], appLabel="하나머니", title="정각 (물어보기)", type=0, doneMode=3,
+        steps="머니사다리\n머니다트\n황금머니알")
+    add(21, pkg=apps[0], appLabel="하나머니", title="정각 (열면 완료)", type=0, doneMode=1,
+        steps="머니사다리\n머니다트\n황금머니알")
 # ONLY=m16,... 이면 그 미션만 남긴다 (카드 한 장을 크게 찍을 때)
 if os.environ.get("ONLY"):
     keep = os.environ["ONLY"].split(",")
