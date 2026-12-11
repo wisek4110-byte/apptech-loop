@@ -161,7 +161,7 @@ adb shell dumpsys alarm | grep -B1 -A4 "com.apptech.loop" | grep -E "origWhen|wh
 # 설정: 알림 시험 · 백업
 adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 3
 clearanr
-taptext "긴급 알림 시험"; sleep 1
+taptext "알림 시험" exact; sleep 1
 adb shell cmd statusbar expand-notifications; sleep 2
 shot testnoti_1
 adb shell cmd statusbar collapse; sleep 1
@@ -172,6 +172,38 @@ taptext "붙여 넣어 되살리기" exact; sleep 2
 shot backup_2
 taptext "되살리기" exact; sleep 3
 shot backup_3
+# 마감 임박 알림: 맨 위 + 제목
+seedonly m19,m00,m18
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
+shot imminent_1
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+shot imminent_noti
+adb shell cmd statusbar collapse; sleep 1
+# 조용한 시간 (지금 포함): 할 일 탭 상태 줄 · 다음 알림 · 설정 · 알림 제목
+QUIET=1 EXTRA=1 MIX=1 python3 .github/uicheck/seed.py /tmp/apptech-q.xml
+adb push /tmp/apptech-q.xml /data/local/tmp/apptech.xml >/dev/null
+adb shell chmod 644 /data/local/tmp/apptech.xml
+adb shell am force-stop $PKG
+adb shell "run-as $PKG sh -c 'cp /data/local/tmp/apptech.xml shared_prefs/apptech.xml'"
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+clearanr
+scrollshots quiet_main 4
+adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 3
+for k in 1 2; do adb shell input swipe $CX $((H * 70 / 100)) $CX $((H * 40 / 100)) 300; done; sleep 1
+shot quiet_settings
+taptext "시작 " ; sleep 2
+shot quiet_picker
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2
+shot quiet_noti
+adb shell cmd statusbar collapse; sleep 1
+# 조용히 미션 편집 화면
+adb shell am start -W -n $PKG/.EditActivity --es mission_id m07 >/dev/null; sleep 3
+scrollshots edit_quiet 4
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
 emit
 exit 0

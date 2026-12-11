@@ -6,6 +6,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,30 +34,47 @@ public class Cards {
         return p > 0 ? MainActivity.clock(p) + " 회차" : "";
     }
 
-    /** 마감 표시: "⏰ 12:00 마감 · 40분 남음". 긴급이거나 마감이 하루 안쪽일 때만, 없으면 "". */
+    /**
+     * 마감 표시. 마감 임박(마감 N분 전부터)이면 "⏰ 12:00 마감 · 40분 남음",
+     * 그 전에는 "12:00 마감 · 3시간 남음 · 11:00에 한 번 더 알림". 시간 미션이거나 마감이 하루 안쪽일 때만, 없으면 "".
+     */
     static String deadlineText(Mission m, long now) {
         long e = m.expiresAt(now);
         if (e <= 0) return "";
         if (!m.isUrgent() && e - now > 24 * 3_600_000L) return ""; // 기간 마감이 한참 남았으면 D-day 표시로 충분
-        return "⏰ " + MainActivity.clockEnd(e) + " 마감 · " + Mission.leftText(e - now) + " 남음";
+        String s = MainActivity.clockEnd(e) + " 마감 · " + Mission.leftText(e - now) + " 남음";
+        if (m.imminent(now)) return "⏰ " + s;
+        long w = m.imminentAt(now);
+        return w > now ? s + " · " + MainActivity.clock(w) + "에 한 번 더 알림" : s;
+    }
+
+    /** 마감 줄 글자: 마감 임박이면 붉고 굵게, 아니면 흐리게. */
+    static TextView deadlineView(Context c, Mission m, long now, String dl, int size) {
+        boolean im = m.imminent(now);
+        return Ui.text(c, dl, size, im, im ? Ui.URGENT : Ui.mute(c));
     }
 
     /** "나중에로 미룸 · 10:30 다시 알림". 이번 회차에 미루지 않았거나 다시 앞줄로 돌아왔으면 "". */
-    static String laterText(Mission m, long now) {
+    static String laterText(Context c, Mission m, long now) {
         if (!m.laterNow(now) || !m.deferred(now)) return "";
-        long r = m.nextAlertAt(now);
+        long r = Scheduler.soundAt(c, m, now, m.nextAlertAt(now)); // 조용한 시간·알림 끈 동안이면 끝난 뒤
         return "나중에로 미룸" + (r > 0 ? " · " + MainActivity.clock(r) + " 다시 알림" : "");
     }
 
-    /** '나중에' 버튼에 붙일 말: "30분 뒤 다시 알림". 오늘 다시 안 울리면(활동 시간 끝·마감) "". */
-    static String laterHint(Mission m, long now) {
-        long t = m.laterAlertAt(now);
+    /** '나중에'를 지금 누르면 다시 울리는 시각. 다시 안 울리면(조용히 미션·횟수·활동 시간 끝·마감) -1. */
+    static long laterAt(Context c, Mission m, long now) {
+        return Scheduler.soundAt(c, m, now, m.laterAlertAt(now));
+    }
+
+    /** '나중에' 버튼에 붙일 말: "30분 뒤 다시 알림". 다시 안 울리면 "". */
+    static String laterHint(Context c, Mission m, long now) {
+        long t = laterAt(c, m, now);
         return t > 0 ? Mission.leftText(t - now) + " 뒤 다시 알림" : "";
     }
 
-    /** 긴급 미션 카드는 붉은 바탕으로. */
-    static int tint(Context c, Mission m, int normal) {
-        return m.isUrgent() ? Ui.urgentBg(c) : normal;
+    /** 마감 임박 미션 카드는 붉은 바탕으로. */
+    static int tint(Context c, Mission m, long now, int normal) {
+        return m.imminent(now) ? Ui.urgentBg(c) : normal;
     }
 
     /** 체크 진행 막대. */
@@ -73,22 +91,24 @@ public class Cards {
     public static LinearLayout build(final Context c, final Mission m, final long now, boolean highlight,
                                      int fill, final Actions act) {
         LinearLayout box = Ui.cardBox(c, fill);
-        if (m.isUrgent()) box.setBackground(Ui.round(c, fill, Ui.URGENT, 16, 2));
+        boolean im = m.imminent(now);
+        if (im) box.setBackground(Ui.round(c, fill, Ui.URGENT, 16, 2));
 
         // 머리: 아이콘 + 이름 + 회차 + 진행
         LinearLayout hr = Ui.row(c);
         hr.addView(Ui.iconView(c, m.pkg, 36));
         LinearLayout tx = Ui.col(c);
-        tx.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 17, true, Ui.ink(c)));
+        tx.addView(Ui.text(c, (im ? "⏰ " : "") + m.name(), 17, true, Ui.ink(c)));
         String sub = roundText(m, now);
         String dl = deadlineText(m, now);
         String per = m.periodText(now, dl.isEmpty()); // 남은 시간을 아래 빨간 줄로 보여 주면 여기서는 뺀다
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
         if (m.maxPerDay > 0) sub += (sub.isEmpty() ? "" : " · ") + "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
-        String lat = laterText(m, now);
+        String lat = laterText(c, m, now);
         if (!lat.isEmpty()) sub += " · " + lat;
+        if (m.quiet) sub += " · 🔕 조용히";
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
-        if (!dl.isEmpty()) tx.addView(Ui.text(c, dl, 14, true, Ui.URGENT));
+        if (!dl.isEmpty()) tx.addView(deadlineView(c, m, now, dl, 14));
         hr.addView(tx, Ui.weight(c, 10));
         List<String> st = m.stepList();
         int left = m.stepsLeft(now);
@@ -179,7 +199,7 @@ public class Cards {
         box.addView(br, Ui.lp(c, -1, -2, 12));
 
         if (act.canLater()) {
-            String lh = laterHint(m, now);
+            String lh = laterHint(c, m, now);
             Button later = Ui.button(c, (left > 0 && left < st.size() ? "나머지는 나중에 ↓" : "나중에 ↓")
                     + (lh.isEmpty() ? " 뒤로 보내기" : " · " + lh), false);
             later.setTextSize(14);

@@ -39,7 +39,8 @@ public class Mission {
     public String steps = "";
     public String stepsDone = "";   // 체크한 줄 번호들 "0,2,3"
     public long stepsKey = 0;       // 체크한 회차
-    public int nag = 0;             // 안 했으면 N분마다 다시 알림 (0 = 끔)
+    public int nag = 0;             // 안 했으면 N분마다 다시 알림 (0 = 끔). 회차마다 최대 NAG_MAX 번
+    public boolean quiet = false;   // 조용히: 소리 없이 목록에만 (출석·만보기처럼 아무 때나 해도 되는 것)
     public long lastOpen = 0;       // 마지막으로 이 앱을 연 시각
     public long laterAt = 0;        // '나중에'를 누른 시각 (이번 회차는 뒤로 보냄)
     public boolean tpl = false;     // 추천 미션에서 온 것
@@ -62,9 +63,10 @@ public class Mission {
     public static final int DAY_END = 24 * 60;
 
     // 긴급: 아침·저녁처럼 시각이 정해져 있고 지나면 다시 못 하는 미션
-    public boolean urgent = false;  // 켜면 대기열 맨 앞(메인보다 먼저) + 긴급 알림 + 마감이 지나면 놓친 것으로 사라짐
+    // 평소엔 목록 순서대로 보통 알림. 마감 warnMin 분 전부터는 맨 위로 올라오고 한 번 더 알림. 마감이 지나면 놓친 것으로 사라짐
+    public boolean urgent = false;
     public int windowMin = 0;       // 마감: 그 회차 시각부터 N분까지 (0 = 다음 회차 전까지, 마지막 회차는 그날 끝까지)
-    public int warnMin = 30;        // 마감 N분 전에 한 번 더 긴급 알림 (0 = 끔)
+    public int warnMin = 30;        // 마감 N분 전 리마인드 (0 = 끔: 맨 위로 올라오지도 않음)
 
     // 하루 최대 횟수: 정해진 횟수를 채우면 그날은 더 알리지 않는다 (매시 정각·쿨타임 미션용)
     public int maxPerDay = 0;       // 0 = 제한 없음
@@ -501,12 +503,46 @@ public class Mission {
         return w > prevAtOrBefore(now) ? w : -1; // 회차 시각보다 앞서면 그 회차 알림이 곧 경고
     }
 
-    /** 긴급 설명: "⏰ 긴급 · 다음 회차 전까지 · 마감 30분 전 알림". 긴급이 아니면 "". */
+    /** 마감 임박 구간이 시작되는 시각 (마감 warnMin 분 전). 긴급이 아니거나 리마인드를 껐으면 -1. */
+    public long imminentAt(long now) {
+        if (!isUrgent() || warnMin <= 0) return -1;
+        long e = expiresAt(now);
+        return e > 0 ? e - warnMin * 60_000L : -1;
+    }
+
+    /** 마감 임박인가: 이때만 맨 위로 올라오고 한 번 알린다. 지금 할 일인 미션에만 의미가 있다. */
+    public boolean imminent(long now) {
+        long w = imminentAt(now);
+        return w > 0 && now >= w && now < expiresAt(now);
+    }
+
+    /**
+     * 알림 키: 이 키가 새로 생기면 울린다. 회차가 바뀌거나, 다시 알림 차례가 되거나, 마감 임박 구간에 들어설 때.
+     * 마감 임박 구간에서는 키가 그대로라서 한 번만 울린다.
+     */
+    public String alertKey(long now) {
+        String k = id + "@" + dueSince(now);
+        if (imminent(now)) return warnAt(now) > 0 ? k + "!w" : k; // 회차 시각부터 임박이면 그 회차 알림이 곧 임박 알림
+        long n = nagCount(now);
+        if (n > 0) k += "#" + nagBase(now) + ":" + n;
+        return k;
+    }
+
+    /** 출석·만보기처럼 아무 때나 해도 되는 미션인가 (조용히를 기본으로 켤 대상). */
+    public static boolean looksQuiet(Mission m) {
+        String t = m.title == null ? "" : m.title;
+        if (t.contains("만보기")) return true;
+        if (!t.contains("출석")) return false;
+        for (String st : m.stepList()) if (!st.contains("출석")) return false; // 출석 말고 다른 것도 있으면 제때 해야 할 수 있음
+        return true;
+    }
+
+    /** 긴급 설명: "⏰ 긴급 · 다음 회차 전까지 · 마감 30분 전에 맨 위로 + 한 번 알림". 긴급이 아니면 "". */
     public String urgentText() {
         if (!isUrgent()) return "";
         String w = isOnce() ? (toDay > 0 ? "기간 마감까지" : "마감 없음")
                 : windowMin > 0 ? "회차 시각부터 " + windowMin + "분 안에" : (type == DAILY ? "그날 끝까지" : "다음 회차 전까지");
-        return "⏰ 긴급 · " + w + (warnMin > 0 ? " · 마감 " + warnMin + "분 전 알림" : "");
+        return "⏰ 긴급 · " + w + (warnMin > 0 ? " · 마감 " + warnMin + "분 전에 맨 위로 + 한 번 알림" : "");
     }
 
     /** 활동 시간 밖이면 다음 활동 시작 시각으로 민다. */
@@ -519,6 +555,12 @@ public class Mission {
 
     /** 지금 해야 하는(놓친 것 포함) 상태인가. */
     public boolean isDue(long now) {
+        if (!dueRaw(now)) return false;
+        // 체크 항목이 모두 '하루 1번'이라 오늘 이미 다 했으면, 새 회차가 와도 할 게 없음 (이미 한 것으로 울리지 않게)
+        return stepList().isEmpty() || stepsLeft(now) > 0;
+    }
+
+    private boolean dueRaw(long now) {
         if (!enabled || pkg == null || pkg.isEmpty()) return false;
         if (!inPeriod(now)) return false;
         if (isOnce()) {
@@ -540,10 +582,13 @@ public class Mission {
         return we <= 0 || now < we; // 긴급 미션은 마감이 지나면 놓친 것
     }
 
-    /** 지금 할 일 순서: 긴급 먼저(마감 빠른 순) → 안 미룬 것 → 등록 순서(또는 먼저 밀린 순). 메인 앱보다도 긴급이 먼저. */
+    /**
+     * 지금 할 일 순서: 마감 임박(마감 빠른 순) → 안 미룬 것 → 등록 순서(또는 먼저 밀린 순).
+     * 긴급 미션도 평소엔 등록 순서를 따르고, 마감 N분 전부터만 메인 앱보다 먼저 맨 위로 온다.
+     */
     public static java.util.Comparator<Mission> queueOrder(final List<Mission> all, final long now, final boolean byDue) {
         return (a, b) -> {
-            boolean ua = a.isUrgent(), ub = b.isUrgent();
+            boolean ua = a.imminent(now), ub = b.imminent(now);
             if (ua != ub) return ua ? -1 : 1;
             // 이번 회차에 이미 열어 봤거나 '나중에'를 누른 미션은 뒤로, 먼저 미룬 것부터 다시
             boolean oa = a.deferred(now), ob = b.deferred(now);
@@ -570,6 +615,8 @@ public class Mission {
     // ---------- 나중에 · 다시 알림 ----------
     /** '다시 알림'을 꺼 둔 미션도 '나중에'를 누르면 이만큼(분) 뒤에 한 번 더 알린다. */
     public static final int LATER_MIN = 30;
+    /** 다시 알림은 회차마다(나중에를 누르면 그때부터) 최대 이만큼만. 그 뒤로는 목록에만 남는다. */
+    public static final int NAG_MAX = 2;
 
     /** 이번 회차에 '나중에'를 눌렀나. */
     public boolean laterNow(long now) {
@@ -603,7 +650,7 @@ public class Mission {
         long step = nagStep(now), base = nagBase(now);
         if (step <= 0 || base <= 0 || now < base) return 0;
         long n = (now - base) / step;
-        return nag > 0 ? n : Math.min(n, 1);
+        return Math.min(n, nag > 0 ? NAG_MAX : 1);
     }
 
     /**
@@ -614,8 +661,10 @@ public class Mission {
         long step = nagStep(now), base = nagBase(now);
         if (step <= 0 || base <= 0) return -1;
         long n = now < base ? 1 : (now - base) / step + 1;
-        if (nag <= 0 && n > 1) return -1; // 다시 알림을 꺼 둔 미션은 '나중에' 뒤 한 번만
+        if (n > (nag > 0 ? NAG_MAX : 1)) return -1; // 최대 횟수까지만 (다시 알림을 꺼 둔 미션은 '나중에' 뒤 한 번만)
         long t = base + n * step;
+        long ia = imminentAt(now);
+        if (ia > 0 && t >= ia) return -1; // 마감 임박 알림이 한 번 대신 울림
         return inWindow(minuteOfDay(t)) ? t : -1;
     }
 
@@ -625,12 +674,12 @@ public class Mission {
      */
     public long nextAlertAt(long now) {
         if (!isDue(now)) return -1;
-        long t = nagAt(now);
+        long t = quiet ? -1 : nagAt(now); // 조용히 미션은 다시 알림도 소리 없이
         long ex = expiresAt(now);
         if (ex > 0 && t >= ex) t = -1; // 마감이 먼저 오면 그 다시 알림은 안 울림
         long w = warnAt(now);
-        if (w > now && (t < 0 || w < t)) t = w;
-        if (type != AFTER) {
+        if (w > now && (t < 0 || w < t)) t = w; // 마감 임박 알림은 조용히 미션도 울림
+        if (!quiet && type != AFTER) {
             long nx = nextAfter(now);
             if (nx > 0 && (isOnce() || day(nx) == day(now)) && (t < 0 || nx < t)) t = nx;
         }

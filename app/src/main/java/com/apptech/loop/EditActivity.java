@@ -43,7 +43,8 @@ public class EditActivity extends Activity {
     private boolean todayEdited;
     private LinearLayout urgentBox, maxBox;
     private Button windowBtn, warnBtn, maxBtn, todayBtn, fromTimeBtn, toTimeBtn;
-    private CheckBox urgentCb, onceCb;
+    private CheckBox urgentCb, onceCb, quietCb;
+    private boolean quietTouched; // 사용자가 '조용히'를 직접 눌렀으면 이름으로 자동으로 바꾸지 않는다
     private Button restartBtn;
     private TextView onceHint;
     private boolean restart;   // 끝낸 '한 번만' 미션을 다시 시작
@@ -86,7 +87,7 @@ public class EditActivity extends Activity {
                 + "," + vAfter + "," + vNag + "," + vStart + "," + vEnd + "|" + period.isChecked() + "," + vFrom + ","
                 + vFromMin + "," + vTo + "," + vToMin + "|" + urgentCb.isChecked() + "," + vWindow + "," + vWarn
                 + "|" + onceCb.isChecked() + "," + restart + "|" + vMax + "," + todayEdited + "," + vToday
-                + "|" + main.isChecked() + "|" + collectSteps();
+                + "|" + main.isChecked() + "," + quietCb.isChecked() + "|" + collectSteps();
     }
 
     private boolean changed() {
@@ -160,7 +161,9 @@ public class EditActivity extends Activity {
         offsetBtn.setText(vOffset == 0 ? "정각 (0분)" : vOffset + "분에");
         dailyBtn.setText(Mission.hm(vDaily) + "부터");
         afterBtn.setText(vAfter + "분 뒤에 다시");
-        nagBtn.setText(vNag == 0 ? "다시 알림 끔" : vNag + "분마다 다시 알림");
+        boolean qt = quietCb != null && quietCb.isChecked();
+        nagBtn.setText(qt ? "조용히 미션 — 다시 알림 없음" : vNag == 0 ? "다시 알림 끔" : vNag + "분마다 다시 알림 (최대 " + Mission.NAG_MAX + "번)");
+        nagBtn.setEnabled(!qt);
         startBtn.setText(Mission.hm(vStart));
         endBtn.setText(Mission.hm(vEnd));
         fromBtn.setText(vFrom > 0 ? Mission.dayText(vFrom) : "시작일 고르기");
@@ -176,7 +179,7 @@ public class EditActivity extends Activity {
         todayBtn.setVisibility(!isNew && vMax > 0 ? View.VISIBLE : View.GONE);
         boolean daily = kind != null && kind.getCheckedRadioButtonId() - 100 == Mission.DAILY;
         windowBtn.setText(vWindow == 0 ? "마감: " + (daily ? "그날 끝까지" : "다음 회차 전까지") : "마감: 회차 시각부터 " + span(vWindow) + " 안에");
-        warnBtn.setText(vWarn == 0 ? "마감 임박 알림 끔" : "마감 " + span(vWarn) + " 전에 한 번 더 알림");
+        warnBtn.setText(vWarn == 0 ? "마감 임박 끔 (맨 위로 안 올라옴)" : "마감 " + span(vWarn) + " 전에 맨 위로 + 한 번 알림");
         refreshAdv();
         // 정해진 시각 목록
         Collections.sort(vTimes);
@@ -305,6 +308,7 @@ public class EditActivity extends Activity {
                 kind.check(100 + Mission.DAILY);
                 vDaily = Mission.parseHm(Store.MANBO_TIME, 21 * 60);
                 vNag = 30;
+                quietCb.setChecked(true);
                 refreshValues();
                 Toast.makeText(c, "돈이돼지처럼 중간 미션이 있으면 아래 체크리스트에 적어 두세요", Toast.LENGTH_LONG).show();
             });
@@ -330,6 +334,20 @@ public class EditActivity extends Activity {
         basic.addView(sub("미션 이름", 14));
         title = Ui.input(c, m.title, "예: 정각 미션, 냉장고 열기, 습관기록");
         basic.addView(title, Ui.lp(c, -1, -2, 6));
+        if (isNew) {
+            // 새 미션: 이름이 '출석'·'만보기'면 '조용히'를 저절로 켠다 (직접 누른 뒤에는 그대로)
+            title.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int a, int b, int n) { }
+                public void onTextChanged(CharSequence s, int a, int b, int n) { }
+                public void afterTextChanged(android.text.Editable e) {
+                    if (quietTouched || quietCb == null) return;
+                    Mission t = new Mission();
+                    t.title = e.toString();
+                    t.steps = collectSteps();
+                    quietCb.setChecked(Mission.looksQuiet(t));
+                }
+            });
+        }
 
         // 지금 값으로 선택 상태 채우기
         vHours = m.every % 60 == 0 ? Math.max(1, m.every / 60) : 1;
@@ -419,22 +437,26 @@ public class EditActivity extends Activity {
 
         when.addView(sub("안 했으면 다시 알림", 18));
         nagBtn = valueBtn();
-        nagBtn.setOnClickListener(v -> Pickers.number(c, "몇 분마다 다시 알릴까요", 0, 720, vNag, "분", "끔",
+        nagBtn.setOnClickListener(v -> Pickers.number(c, "몇 분마다 다시 알릴까요 (최대 " + Mission.NAG_MAX + "번)", 0, 720, vNag, "분", "끔",
                 new int[]{0, 20, 30, 60, 180}, nv -> { vNag = nv; refreshValues(); }));
         when.addView(nagBtn, Ui.lp(c, -1, -2, 6));
-        when.addView(hint("끝낼 때까지 이 간격으로 다시 울려요. '나중에'로 미루면 그때부터 다시 세요."), Ui.lp(c, -1, -2, 4));
+        when.addView(hint("안 했으면 이 간격으로 최대 " + Mission.NAG_MAX + "번까지 다시 울리고, 그다음엔 목록에만 남아요. '나중에'로 미루면 그때부터 다시 세요."), Ui.lp(c, -1, -2, 4));
+        quietCb = option(when, "🔕 조용히 — 소리 없이 목록에만 (출석·만보기)", m.quiet, 8);
+        quietCb.setOnClickListener(v -> quietTouched = true);
+        quietCb.setOnCheckedChangeListener((v, on) -> refreshValues());
+        when.addView(hint("아무 때나 하면 되는 출석·만보기용. 시각이 돼도 울리지 않고 할 일 목록에만 떠요. 마감 임박 알림은 울려요."), Ui.lp(c, -1, -2, 0));
 
         // ---- 마감 · 기간: 켜면 설명과 설정이 펼쳐진다 ----
         LinearLayout dl = card(root, "마감 · 기간");
-        urgentCb = option(dl, "⏰ 긴급 — 놓치면 다시 못 하는 미션", m.urgent, 4);
+        urgentCb = option(dl, "⏰ 시간 미션 — 마감이 지나면 못 하는 것", m.urgent, 4);
         urgentCb.setOnCheckedChangeListener((v, on) -> {
-            if (on && vNag == 0) vNag = 15; // 긴급은 안 하면 자주 다시 알리는 게 안전
+            if (on && vWarn == 0) vWarn = 30; // 마감 전에 맨 위로 올라와 한 번 알려야 놓치지 않는다
             refreshValues();
             showKind();
         });
         urgentBox = Ui.col(c);
         urgentBox.setPadding(Ui.dp(c, 8), 0, 0, Ui.dp(c, 6));
-        urgentBox.addView(hint("안 했으면 메인 앱보다 먼저 맨 위에 뜨고 알람처럼 울려요. 마감이 지나면 놓친 것으로 치고 사라져요."));
+        urgentBox.addView(hint("평소엔 목록 순서대로 보통 알림으로 울려요. 마감 N분 전이 되면 맨 위로 올라오고 한 번 더 알려요. 마감이 지나면 놓친 것으로 치고 사라져요."));
         windowBtn = valueBtn();
         windowBtn.setTextSize(15);
         windowBtn.setOnClickListener(v -> Pickers.number(c, "마감: 회차 시각부터 몇 분 안에", 0, 1440, vWindow, "분",
@@ -443,7 +465,7 @@ public class EditActivity extends Activity {
         urgentBox.addView(windowBtn, Ui.lp(c, -1, -2, 8));
         warnBtn = valueBtn();
         warnBtn.setTextSize(15);
-        warnBtn.setOnClickListener(v -> Pickers.number(c, "마감 몇 분 전에 한 번 더 알릴까요", 0, 720, vWarn, "분", "끔",
+        warnBtn.setOnClickListener(v -> Pickers.number(c, "마감 몇 분 전에 맨 위로 올리고 알릴까요", 0, 720, vWarn, "분", "끔",
                 new int[]{0, 10, 30, 60, 120}, nv -> { vWarn = nv; refreshValues(); }));
         urgentBox.addView(warnBtn, Ui.lp(c, -1, -2, 6));
         dl.addView(urgentBox);
@@ -727,6 +749,7 @@ public class EditActivity extends Activity {
         m.doneMode = doneKind.getCheckedRadioButtonId() - 200 - 1;
         if (m.doneMode < Mission.DONE_AUTO || m.doneMode > Mission.DONE_MANUAL) m.doneMode = Mission.DONE_AUTO;
         m.urgent = urgentCb.isChecked() && m.type != Mission.AFTER;
+        m.quiet = quietCb.isChecked();
         m.once = onceCb.isChecked() && m.type != Mission.AFTER;
         m.windowMin = vWindow;
         m.warnMin = vWarn;

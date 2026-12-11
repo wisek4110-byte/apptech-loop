@@ -65,14 +65,24 @@ if os.environ.get("EXTRA") == "1":
     add(16, pkg=apps[1], appLabel="카카오페이", title="오늘 할 일 (일부만)", type=3, times="00:01", doneMode=1,
         steps="출석체크\n행운상자\n룰렛", stepsDone="0:1", stepsKey=cyc)
     # 나중에로 미룬 미션 (다시 알림 꺼 둠, 5분 전에 미룸 → 25분 뒤 다시 알림) / 아직 안 미룬 같은 미션
-    add(17, pkg=apps[1], appLabel="카카오페이", title="출석 (나중에 미룸)", type=3, times="00:01", nag=0, laterAt=now - 5 * 60_000)
-    add(18, pkg=apps[1], appLabel="카카오페이", title="출석 (다시 알림 끔)", type=3, times="00:01", nag=0)
+    # (이름에 '출석'이 있어도 조용히는 끔: 다시 울리는지 보려고)
+    add(17, pkg=apps[1], appLabel="카카오페이", title="출석 (나중에 미룸)", type=3, times="00:01", nag=0, laterAt=now - 5 * 60_000, quiet=False)
+    add(18, pkg=apps[1], appLabel="카카오페이", title="출석 (다시 알림 끔)", type=3, times="00:01", nag=0, quiet=False)
+    # 마감 임박: 40분 뒤 마감, 60분 전부터 임박 → 지금 맨 위
+    add(19, pkg=apps[4], appLabel="돈이돼지", title="래플 (마감 임박)", type=3, times="00:01", urgent=True, warnMin=60, nag=120,
+        steps="래플 응모", fromDay=today, fromMin=0, toDay=today, toMin=min(1439, nowmin + 40))
 # ONLY=m16,... 이면 그 미션만 남긴다 (카드 한 장을 크게 찍을 때)
 if os.environ.get("ONLY"):
     keep = os.environ["ONLY"].split(",")
     ms = [m for m in ms if m["id"] in keep]
+# QUIET=1: 지금이 조용한 시간 (1시간 전 ~ 2시간 뒤, 매일)
+extra = ""
+if os.environ.get("QUIET") == "1":
+    nm = lt.tm_hour * 60 + lt.tm_min
+    extra = ('    <boolean name="quietOn" value="true" />\n    <int name="quietStart" value="%d" />\n'
+             '    <int name="quietEnd" value="%d" />\n    <int name="quietDays" value="0" />\n') % ((nm - 60) % 1440, (nm + 120) % 1440)
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        '    <string name="missions">%s</string>\n'
        '    <int name="tplVersion" value="5" />\n'
-       '    <boolean name="init" value="true" />\n</map>\n') % escape(json.dumps(ms, ensure_ascii=False), {'"': "&quot;"})
+       '    <boolean name="init" value="true" />\n%s</map>\n') % (escape(json.dumps(ms, ensure_ascii=False), {'"': "&quot;"}), extra)
 open(sys.argv[1], "w", encoding="utf-8").write(xml)

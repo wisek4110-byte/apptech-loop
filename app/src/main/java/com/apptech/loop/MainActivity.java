@@ -253,6 +253,8 @@ public class MainActivity extends Activity {
         long next = Store.prefs(c).getLong("nextAlarm", -1);
         String status = (q.isEmpty() ? "지금 할 일 없음" : "할 일 " + q.size() + "개")
                 + " · " + (next > 0 ? "다음 알림 " + clock(next) : "예약된 알림 없음");
+        long qe = Store.quiet(c).endAt(now);
+        if (qe > 0 && mu == 0) status += " · 🌙 조용한 시간 ~" + clock(qe);
         root.addView(Ui.text(c, status, 14, false, Ui.mute(c)), Ui.lp(c, -1, -2, 2));
 
         crashCard();
@@ -330,7 +332,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < q.size(); i++) {
                 final Mission m = q.get(i);
                 if (i == 0 || expanded.contains(m.id)) {
-                    root.addView(Cards.build(c, m, now, i == 0, Cards.tint(c, m, i == 0 ? Ui.goldBg(c) : Ui.card(c)), act), Ui.lp(c, -1, -2, 8));
+                    root.addView(Cards.build(c, m, now, i == 0, Cards.tint(c, m, now, i == 0 ? Ui.goldBg(c) : Ui.card(c)), act), Ui.lp(c, -1, -2, 8));
                 } else {
                     root.addView(compactRow(m, now, act), Ui.lp(c, -1, -2, 8));
                 }
@@ -349,23 +351,24 @@ public class MainActivity extends Activity {
     private View compactRow(final Mission m, long now, final Cards.Actions act) {
         final Context c = this;
         LinearLayout r = Ui.row(c);
-        if (m.isUrgent()) r.setBackground(Ui.press(c, Ui.round(c, Ui.urgentBg(c), Ui.URGENT, 14, 2)));
+        boolean im = m.imminent(now);
+        if (im) r.setBackground(Ui.press(c, Ui.round(c, Ui.urgentBg(c), Ui.URGENT, 14, 2)));
         else r.setBackground(Ui.press(c, Ui.round(c, Ui.card(c), Ui.line(c), 14)));
         r.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 10));
         r.setMinimumHeight(Ui.dp(c, 56));
         r.addView(Ui.iconView(c, m.pkg, 30));
         LinearLayout tx = Ui.col(c);
-        tx.addView(Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name(), 15, true, Ui.ink(c)));
+        tx.addView(Ui.text(c, (im ? "⏰ " : "") + (m.quiet ? "🔕 " : "") + m.name(), 15, true, Ui.ink(c)));
         List<String> rest = m.remaining(now);
         String sub;
         if (m.stepList().isEmpty()) sub = Cards.roundText(m, now);
         else sub = "남은 " + rest.size() + "개 · " + String.join(", ", rest);
         if (m.maxPerDay > 0) sub += " · 오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
-        String lat = Cards.laterText(m, now);
+        String lat = Cards.laterText(c, m, now);
         if (!lat.isEmpty()) sub = lat + " · " + sub;
         String dl = Cards.deadlineText(m, now);
         if (!dl.isEmpty()) sub = dl + " · " + sub;
-        TextView st = Ui.text(c, sub, 12, false, Ui.mute(c));
+        TextView st = Ui.text(c, sub, 12, im, im ? Ui.URGENT : Ui.mute(c));
         st.setMaxLines(1);
         st.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(st);
@@ -388,9 +391,12 @@ public class MainActivity extends Activity {
             Mission m = list.get(i);
             if (!m.enabled || m.pkg.isEmpty()) continue;
             if (m.isDue(now)) {
-                // 지금 할 일에 이미 있음. '나중에'로 미룬 것은 다시 알릴 시각을 보여 준다
-                long r = m.laterNow(now) && m.deferred(now) ? m.nextAlertAt(now) : -1;
-                if (r > 0) up.add(new long[]{r, i, 1});
+                // 지금 할 일에 이미 있음. '나중에'로 미룬 것은 다시 알릴 시각, 시간 미션은 마감 임박 알림 시각을 보여 준다
+                long r = m.laterNow(now) && m.deferred(now) ? Scheduler.soundAt(c, m, now, m.nextAlertAt(now)) : -1;
+                long ia = m.imminentAt(now);
+                long wa = ia > now && (r <= 0 || r >= ia) ? Scheduler.soundAt(c, m, now, ia) : -1;
+                if (wa > 0) up.add(new long[]{wa, i, 2});
+                else if (r > 0) up.add(new long[]{r, i, 1});
                 continue;
             }
             long t = m.nextAfter(now);
@@ -405,8 +411,13 @@ public class MainActivity extends Activity {
         for (int i = 0; i < Math.min(5, up.size()); i++) {
             final Mission m = list.get((int) up.get(i)[1]);
             long at = up.get(i)[0];
-            boolean again = up.get(i).length > 2; // 나중에로 미룬 것을 다시 알리는 시각
+            boolean again = up.get(i).length > 2; // 나중에로 미룬 것을 다시 알리는 시각, 또는 마감 임박 알림
+            boolean warn = again && up.get(i)[2] == 2;
             boolean pre = !again && m.preDoneFor(at);
+            // 소리 없이 지나가는 것: 조용히 미션, 조용한 시간 (마감 임박은 그래도 울림)
+            long qa = again ? -1 : Store.quiet(c).endAt(at);
+            String how = warn ? " · 마감 임박 알림" : again ? " · 미룬 것 다시"
+                    : m.quiet ? " · 🔕 소리 없이" : qa > 0 ? " · 🌙 " + clock(qa) + "에 알림" : "";
             LinearLayout r = Ui.row(c);
             r.setMinimumHeight(Ui.dp(c, 48));
             LinearLayout tc = Ui.col(c);
@@ -415,7 +426,7 @@ public class MainActivity extends Activity {
             tc.setMinimumWidth(Ui.dp(c, 76));
             r.addView(tc);
             r.addView(Ui.iconView(c, m.pkg, 24));
-            TextView nm = Ui.text(c, (m.isUrgent() ? "⏰ " : "") + m.name() + (again ? " · 미룬 것 다시" : ""), 14, false,
+            TextView nm = Ui.text(c, (warn ? "⏰ " : "") + m.name() + how, 14, false,
                     pre ? Ui.mute(c) : Ui.ink(c));
             nm.setMaxLines(2);
             nm.setEllipsize(TextUtils.TruncateAt.END);
@@ -545,7 +556,7 @@ public class MainActivity extends Activity {
     private View missionRow(final LinearLayout mlist, final Mission m, long now) {
         final Context c = this;
         final LinearLayout r = Ui.row(c);
-        r.setBackground(Ui.press(c, Ui.round(c, Ui.card(c), m.isUrgent() && m.enabled ? Ui.URGENT : Ui.line(c), 14)));
+        r.setBackground(Ui.press(c, Ui.round(c, Ui.card(c), m.imminent(now) && m.enabled ? Ui.URGENT : Ui.line(c), 14)));
         int p = Ui.dp(c, 12);
         r.setPadding(0, p, Ui.dp(c, 4), p);
         r.setTag(m.id);
@@ -563,7 +574,7 @@ public class MainActivity extends Activity {
         });
         r.addView(Ui.iconView(c, m.pkg, 40));
         LinearLayout tx = Ui.col(c);
-        String nm = (m.isUrgent() ? "⏰ " : "") + m.name() + (m.main ? "  ★메인" : "");
+        String nm = (m.imminent(now) ? "⏰ " : "") + m.name() + (m.main ? "  ★메인" : "");
         tx.addView(Ui.text(c, nm, 16, true, m.enabled ? Ui.ink(c) : Ui.mute(c)));
 
         // 상태 한 줄 (지금 할 차례 / 다음 알림 / 끝냄 …)
@@ -577,9 +588,9 @@ public class MainActivity extends Activity {
         } else if (!m.enabled) {
             st = "꺼 둠";
         } else if (m.isDue(now)) {
-            String lat = Cards.laterText(m, now);
-            st = "● 지금 할 차례" + (lat.isEmpty() ? "" : " · " + lat);
-            col = m.isUrgent() ? Ui.URGENT : Ui.ink(c);
+            String lat = Cards.laterText(c, m, now);
+            st = (m.imminent(now) ? "⏰ 마감 임박" : "● 지금 할 차례") + (lat.isEmpty() ? "" : " · " + lat);
+            col = m.imminent(now) ? Ui.URGENT : Ui.ink(c);
             bold = true;
         } else if (m.isOnce() && m.finished) {
             st = "✓ 끝냄 · 다시 하려면 눌러서 '다시 시작'";
@@ -597,7 +608,8 @@ public class MainActivity extends Activity {
         // 언제 + 특징만 짧게 (자세한 건 눌러서 고치는 화면에)
         StringBuilder d = new StringBuilder(m.scheduleText());
         if (!m.stepList().isEmpty()) d.append(" · 체크 ").append(m.stepList().size());
-        if (m.isUrgent()) d.append(" · 긴급");
+        if (m.isUrgent()) d.append(" · 시간 미션");
+        if (m.quiet) d.append(" · 🔕 조용히");
         if (m.isOnce()) d.append(" · 한 번만");
         if (m.maxPerDay > 0) d.append(" · 하루 ").append(m.maxPerDay).append("번");
         String per = m.periodText(now);
@@ -704,18 +716,43 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        // 조용한 시간: 그동안은 마감 임박만 울리고, 나머지는 끝날 때 한 번에
+        final Alerts.Quiet qh = Store.quiet(c);
+        switchRow(al, "조용한 시간 · " + qh.text(),
+                "회사·수업처럼 매일 반복되는 시간. 그동안은 마감 임박 알림만 울리고, 나머지는 목록에 쌓였다가 끝날 때 한 번에 알려요.",
+                qh.on, on -> {
+                    Store.setQuiet(c, new Alerts.Quiet(on, qh.start, qh.end, qh.days));
+                    Scheduler.refresh(c, false);
+                    h.post(redraw);
+                });
+        if (qh.on) {
+            LinearLayout qr = Ui.row(c);
+            Button qs = Ui.button(c, "시작 " + Mission.hm(qh.start), false);
+            qs.setTextSize(13);
+            qs.setOnClickListener(v -> Pickers.time(c, "조용한 시간 시작", qh.start, t -> setQuiet(new Alerts.Quiet(true, t, qh.end, qh.days))));
+            qr.addView(qs, Ui.weight(c, 0));
+            Button qe = Ui.button(c, "끝 " + Mission.hm(qh.end), false);
+            qe.setTextSize(13);
+            qe.setOnClickListener(v -> Pickers.time(c, "조용한 시간 끝", qh.end, t -> setQuiet(new Alerts.Quiet(true, qh.start, t, qh.days))));
+            qr.addView(qe, Ui.weight(c, 8));
+            final String[] dn = {"매일", "평일 (월~금)", "주말 (토·일)"};
+            Button qd = Ui.button(c, dn[qh.days].split(" ")[0], false);
+            qd.setTextSize(13);
+            qd.setOnClickListener(v -> new android.app.AlertDialog.Builder(c).setTitle("어느 날에")
+                    .setSingleChoiceItems(dn, qh.days, (dlg, w) -> {
+                        dlg.dismiss();
+                        setQuiet(new Alerts.Quiet(true, qh.start, qh.end, w));
+                    }).setNegativeButton("취소", null).show());
+            qr.addView(qd, Ui.weight(c, 8));
+            al.addView(qr, Ui.lp(c, -1, -2, 8));
+        }
+
         // 알림 시험: 소리·진동이 어떻게 나는지 바로 들어 보기
         LinearLayout tr = Ui.row(c);
-        Button t1 = Ui.button(c, "보통 알림 시험", false);
+        Button t1 = Ui.button(c, "알림 시험", false);
         t1.setTextSize(13);
-        t1.setOnClickListener(v -> testNoti(false));
+        t1.setOnClickListener(v -> testNoti());
         tr.addView(t1, Ui.weight(c, 0));
-        Button t2 = Ui.button(c, "긴급 알림 시험", false);
-        t2.setTextSize(13);
-        t2.setTextColor(Ui.URGENT);
-        t2.setOnClickListener(v -> testNoti(true));
-        tr.addView(t2, Ui.weight(c, 8));
-        al.addView(tr, Ui.lp(c, -1, -2, 16));
         Button snd = Ui.button(c, "소리·진동 바꾸기 ›", false);
         snd.setTextSize(13);
         snd.setOnClickListener(v -> {
@@ -725,8 +762,9 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             }
         });
-        al.addView(snd, Ui.lp(c, -1, -2, 6));
-        al.addView(caption("'미션 시간 알림'·'긴급 미션 알림'마다 소리·진동을 따로 고를 수 있어요."), Ui.lp(c, -1, -2, 4));
+        tr.addView(snd, Ui.weight(c, 8));
+        al.addView(tr, Ui.lp(c, -1, -2, 16));
+        al.addView(caption("모든 알림은 '미션 시간 알림' 하나의 보통 알림 소리로 울려요. 방해 금지 모드에서는 울리지 않아요."), Ui.lp(c, -1, -2, 4));
 
         section("순서", 24);
         LinearLayout or = Ui.cardBox(c, Ui.card(c));
@@ -760,20 +798,28 @@ public class MainActivity extends Activity {
         bk.addView(brow, Ui.lp(c, -1, -2, 10));
 
         section("알아 두기", 24);
-        root.addView(Ui.text(c, "· 긴급 미션은 메인 앱보다 먼저, 마감이 빠른 것부터 떠요.\n"
-                + "· '나중에'로 미룬 미션은 다시 알림 간격 뒤에(꺼 뒀으면 30분 뒤) 다시 울려요. 알림의 '나중에' 버튼으로도 돼요.\n"
+        root.addView(Ui.text(c, "· 평소에는 '미션 목록' 순서대로 떠요. 시간이 정해진 미션은 마감 N분 전부터 맨 위로 올라오고, 그때 한 번만 알려요.\n"
+                + "· 안 한 미션은 다시 알림 간격마다 최대 " + Mission.NAG_MAX + "번까지 다시 울리고, 그다음엔 목록에만 남아요.\n"
+                + "· '나중에'로 미룬 미션은 그때부터 다시 셈해요 (다시 알림을 꺼 뒀으면 30분 뒤 한 번). 알림의 '나중에' 버튼으로도 돼요.\n"
+                + "· 🔕 조용히 미션(출석·만보기)은 소리 없이 목록에만 떠요.\n"
                 + "· 놓친 미션은 그날 자정까지 '할 일'에 남아 있어요.\n"
                 + "· 언제 '했다'로 칠지는 미션마다 정해요.", 13, false, Ui.mute(c)), Ui.lp(c, -1, -2, 8));
     }
 
     /** 시험 알림. 알림이 꺼져 있으면 켜는 곳으로. */
-    private void testNoti(boolean urgent) {
+    private void setQuiet(Alerts.Quiet q) {
+        Store.setQuiet(this, q);
+        Scheduler.refresh(this, false);
+        render();
+    }
+
+    private void testNoti() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (!nm.areNotificationsEnabled()) {
             Toast.makeText(this, "알림이 꺼져 있어요. 위의 '알림 허용'부터 켜 주세요.", Toast.LENGTH_LONG).show();
             return;
         }
-        Scheduler.test(this, urgent);
+        Scheduler.test(this);
         Toast.makeText(this, "알림을 보냈어요. 소리가 안 나면 '소리·진동 바꾸기'에서 확인하세요.", Toast.LENGTH_SHORT).show();
     }
 

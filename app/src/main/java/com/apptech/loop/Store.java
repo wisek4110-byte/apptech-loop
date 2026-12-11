@@ -70,6 +70,8 @@ public class Store {
                 m.doneDay = o.optInt("doneDay");
                 m.once = o.optBoolean("once");
                 m.finished = o.optBoolean("finished");
+                // 예전 데이터·백업에는 없음: 출석·만보기 미션이면 '조용히'로 (소리 없이 목록에만)
+                m.quiet = o.has("quiet") ? o.optBoolean("quiet") : Mission.looksQuiet(m);
                 out.add(m);
             }
         } catch (Exception ignored) {
@@ -97,7 +99,7 @@ public class Store {
                         .put("fromMin", m.fromMin).put("toMin", m.toMin)
                         .put("urgent", m.urgent).put("windowMin", m.windowMin).put("warnMin", m.warnMin)
                         .put("maxPerDay", m.maxPerDay).put("doneCount", m.doneCount).put("doneDay", m.doneDay)
-                        .put("once", m.once).put("finished", m.finished)
+                        .put("once", m.once).put("finished", m.finished).put("quiet", m.quiet)
                         .put("laterAt", m.laterAt);
                 a.put(o);
             }
@@ -203,7 +205,7 @@ public class Store {
     }
 
     /**
-     * 지금 해야 할 미션들. 긴급 미션이 메인 앱보다도 먼저(마감 빠른 순),
+     * 지금 해야 할 미션들. 마감 임박(마감 N분 전부터) 미션이 메인 앱보다도 먼저(마감 빠른 순),
      * 그다음은 '등록한 미션' 목록 순서(끌어서 바꿈) — 설정을 켜면 먼저 밀린 것부터.
      */
     public static List<Mission> queue(Context c, List<Mission> list, long now) {
@@ -228,6 +230,18 @@ public class Store {
     public static Mission mainMission(List<Mission> list) {
         for (Mission m : list) if (m.main && m.enabled && !m.pkg.isEmpty()) return m;
         return null;
+    }
+
+    // ---------- 조용한 시간 (매일 반복) ----------
+    public static Alerts.Quiet quiet(Context c) {
+        SharedPreferences p = prefs(c);
+        return new Alerts.Quiet(p.getBoolean("quietOn", false), p.getInt("quietStart", 9 * 60),
+                p.getInt("quietEnd", 18 * 60), p.getInt("quietDays", Alerts.Quiet.WEEKDAYS));
+    }
+
+    public static void setQuiet(Context c, Alerts.Quiet q) {
+        prefs(c).edit().putBoolean("quietOn", q.on).putInt("quietStart", q.start).putInt("quietEnd", q.end)
+                .putInt("quietDays", q.days).apply();
     }
 
     public static boolean getFlag(Context c, String k, boolean def) {
@@ -257,6 +271,7 @@ public class Store {
         m.nag = nag;
         m.main = main;
         m.tpl = true;
+        m.quiet = Mission.looksQuiet(m); // 만보기처럼 아무 때나 해도 되는 것은 소리 없이
         // 오늘 0시부터 셈: 오늘 이미 지난 회차는 할 일로 뜨고, 어제 회차나 아직 안 온 시각은 안 뜸
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
