@@ -96,6 +96,16 @@ public class Scheduler {
         if (mu > 0 && (best < 0 || mu < best)) best = mu; // 끈 시간이 끝나면 밀린 것 다시 알림
         long qe = Store.quiet(c).endAt(now);
         if (qe > 0 && (best < 0 || qe < best)) best = qe; // 조용한 시간이 끝나면 쌓인 것 한 번에 알림
+        if (Store.orderMode(c) == Mission.ORDER_HOURLY) {
+            // 정각마다 처음부터: 미룬 미션이 있으면 다음 정각에 깨워서 순서(알림 첫 줄)를 목록 순서로 되돌린다 (소리 없음)
+            for (Mission m : list) {
+                if (m.isDue(now) && m.deferred(now)) {
+                    long nh = Mission.hourStart(now) + 3_600_000L;
+                    if (best < 0 || nh < best) best = nh;
+                    break;
+                }
+            }
+        }
         // 밀린 미션이 있으면 자정에 한 번 깨워서, 지난 회차를 목록·알림에서 정리한다
         boolean anyDue = false;
         for (Mission m : list) if (m.isDue(now)) { anyDue = true; break; }

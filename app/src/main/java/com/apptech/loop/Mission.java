@@ -582,16 +582,39 @@ public class Mission {
         return we <= 0 || now < we; // 긴급 미션은 마감이 지나면 놓친 것
     }
 
+    /** 할 일 순서: 목록 순서대로 / 정각마다 처음부터 (미룬 것을 풀고 목록 순서로) / 먼저 밀린 것부터. */
+    public static final int ORDER_LIST = 0, ORDER_HOURLY = 1, ORDER_DUE = 2;
+
+    /** t 가 속한 시각의 정각 (10:37 → 10:00). */
+    public static long hourStart(long t) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(t);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    /**
+     * 순서를 정할 때 뒤로 보낼 미션인가. '정각마다 처음부터'면 이번 정각 전에 미룬 것은 풀어서 목록 자리로 돌린다
+     * (알림·다시 알림 시각은 그대로, 순서만).
+     */
+    public boolean deferredInOrder(long now, int mode) {
+        if (!deferred(now)) return false;
+        return mode != ORDER_HOURLY || deferAt() >= hourStart(now);
+    }
+
     /**
      * 지금 할 일 순서: 마감 임박(마감 빠른 순) → 안 미룬 것 → 등록 순서(또는 먼저 밀린 순).
      * 긴급 미션도 평소엔 등록 순서를 따르고, 마감 N분 전부터만 메인 앱보다 먼저 맨 위로 온다.
      */
-    public static java.util.Comparator<Mission> queueOrder(final List<Mission> all, final long now, final boolean byDue) {
+    public static java.util.Comparator<Mission> queueOrder(final List<Mission> all, final long now, final int mode) {
+        final boolean byDue = mode == ORDER_DUE;
         return (a, b) -> {
             boolean ua = a.imminent(now), ub = b.imminent(now);
             if (ua != ub) return ua ? -1 : 1;
             // 이번 회차에 이미 열어 봤거나 '나중에'를 누른 미션은 뒤로, 먼저 미룬 것부터 다시
-            boolean oa = a.deferred(now), ob = b.deferred(now);
+            boolean oa = a.deferredInOrder(now, mode), ob = b.deferredInOrder(now, mode);
             if (oa != ob) return oa ? 1 : -1;
             if (ua) {
                 long ea = a.expiresAt(now), eb = b.expiresAt(now);

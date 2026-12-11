@@ -172,6 +172,11 @@ taptext "붙여 넣어 되살리기" exact; sleep 2
 shot backup_2
 taptext "되살리기" exact; sleep 3
 shot backup_3
+# 할 일 순서: 정각마다 처음부터
+taptext "정각마다 처음부터" exact; sleep 2
+shot order_1
+adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
+shot order_2
 # 마감 임박 알림: 맨 위 + 제목
 seedonly m19,m00,m18
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3

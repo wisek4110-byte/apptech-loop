@@ -211,7 +211,7 @@ public class Store {
     public static List<Mission> queue(Context c, List<Mission> list, long now) {
         List<Mission> q = new ArrayList<>();
         for (Mission m : list) if (m.isDue(now)) q.add(m);
-        Collections.sort(q, Mission.queueOrder(list, now, getFlag(c, "orderByDue", false)));
+        Collections.sort(q, Mission.queueOrder(list, now, orderMode(c)));
         return q;
     }
 
@@ -230,6 +230,18 @@ public class Store {
     public static Mission mainMission(List<Mission> list) {
         for (Mission m : list) if (m.main && m.enabled && !m.pkg.isEmpty()) return m;
         return null;
+    }
+
+    // ---------- 할 일 순서 ----------
+    /** Mission.ORDER_LIST · ORDER_HOURLY · ORDER_DUE. 예전 '먼저 밀린 미션부터' 스위치를 켰으면 ORDER_DUE. */
+    public static int orderMode(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.contains("orderMode")) return p.getInt("orderMode", Mission.ORDER_LIST);
+        return p.getBoolean("orderByDue", false) ? Mission.ORDER_DUE : Mission.ORDER_LIST;
+    }
+
+    public static void setOrderMode(Context c, int mode) {
+        prefs(c).edit().putInt("orderMode", mode).apply();
     }
 
     // ---------- 조용한 시간 (매일 반복) ----------

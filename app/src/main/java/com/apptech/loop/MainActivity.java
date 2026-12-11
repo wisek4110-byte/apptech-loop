@@ -21,6 +21,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -530,9 +532,10 @@ public class MainActivity extends Activity {
             none.addView(Ui.text(c, "'+ 추가'를 눌러 앱을 고르고 언제 열지 정하세요.", 15, false, Ui.ink(c)));
             root.addView(none, Ui.lp(c, -1, -2, 16));
         } else {
-            boolean byDue = Store.getFlag(c, "orderByDue", false);
-            root.addView(caption(byDue ? "지금은 먼저 밀린 미션부터 열어요 (설정 탭에서 바꿔요)"
-                    : "이 순서대로 루프를 돌아요 · 왼쪽 ≡를 끌어서 순서 바꾸기 · 눌러서 고치기 · 길게 눌러 복제·삭제"), Ui.lp(c, -1, -2, 14));
+            int om = Store.orderMode(c);
+            root.addView(caption(om == Mission.ORDER_DUE ? "지금은 먼저 밀린 미션부터 열어요 (설정 탭 '할 일 순서'에서 바꿔요)"
+                    : (om == Mission.ORDER_HOURLY ? "매시 정각에 이 순서대로 처음부터 돌아요" : "이 순서대로 루프를 돌아요")
+                    + " · 왼쪽 ≡를 끌어서 순서 바꾸기 · 눌러서 고치기 · 길게 눌러 복제·삭제"), Ui.lp(c, -1, -2, 14));
         }
         final LinearLayout mlist = Ui.col(c);
         root.addView(mlist, Ui.lp(c, -1, -2, 0));
@@ -766,15 +769,33 @@ public class MainActivity extends Activity {
         al.addView(tr, Ui.lp(c, -1, -2, 16));
         al.addView(caption("모든 알림은 '미션 시간 알림' 하나의 보통 알림 소리로 울려요. 방해 금지 모드에서는 울리지 않아요."), Ui.lp(c, -1, -2, 4));
 
-        section("순서", 24);
+        section("할 일 순서", 24);
         LinearLayout or = Ui.cardBox(c, Ui.card(c));
         root.addView(or, Ui.lp(c, -1, -2, 8));
-        switchRow(or, "먼저 밀린 미션부터 열기",
-                "끄면 '미션 목록' 순서대로 돌아요. 켜면 오래 밀린 것부터, 같으면 메인 앱부터.",
-                Store.getFlag(c, "orderByDue", false), on -> {
-                    Store.setFlag(c, "orderByDue", on);
-                    Scheduler.refresh(c, false);
-                });
+        final String[][] ord = {
+                {"목록 순서대로", "'미션 목록' 순서대로 돌아요. '나중에'로 미루거나 열어만 본 것은 다시 알릴 때까지 뒤로 가요."},
+                {"정각마다 처음부터", "매시 정각에 미뤄 둔 것을 풀고 '미션 목록' 순서대로 처음부터 다시 돌아요. 남은 미션은 지우지 않고 제자리로."},
+                {"밀린 것부터", "오래 밀린 미션부터 열어요 (같으면 메인 앱부터). 정각에 새로 시작한 미션은 뒤로 가요."}};
+        RadioGroup rg = new RadioGroup(c);
+        for (int i = 0; i < ord.length; i++) {
+            RadioButton rb = new RadioButton(c);
+            rb.setId(700 + i);
+            rb.setText(ord[i][0]);
+            rb.setTextSize(15);
+            rb.setTextColor(Ui.ink(c));
+            rb.setMinHeight(Ui.dp(c, 44));
+            rg.addView(rb, new RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView od = Ui.text(c, ord[i][1], 13, false, Ui.mute(c));
+            od.setPadding(Ui.dp(c, 32), 0, 0, Ui.dp(c, i == ord.length - 1 ? 0 : 8));
+            rg.addView(od);
+        }
+        rg.check(700 + Store.orderMode(c));
+        rg.setOnCheckedChangeListener((g, id) -> {
+            Store.setOrderMode(c, id - 700);
+            CrashLog.note("할 일 순서 " + ord[id - 700][0]);
+            Scheduler.refresh(c, false);
+        });
+        or.addView(rg);
 
         section("백업", 24);
         LinearLayout bk = Ui.cardBox(c, Ui.card(c));
