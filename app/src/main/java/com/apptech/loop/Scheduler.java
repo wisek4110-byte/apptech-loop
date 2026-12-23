@@ -358,6 +358,19 @@ public class Scheduler {
         refresh(c, false);
     }
 
+    /** '오늘 N번 다 했어요': 앱에서 이어서 여러 번 했을 때 오늘 횟수를 한꺼번에 채운다 (되돌리기 가능). */
+    public static void finishDay(Context c, String id) {
+        List<Mission> list = Store.load(c);
+        Mission m = Store.find(list, id);
+        long now = System.currentTimeMillis();
+        if (m == null || !m.canFinishDay(now)) return;
+        Store.keepUndo(c, m);
+        m.finishDay(now);
+        Store.save(c, list);
+        CrashLog.note("오늘 횟수 다 함: " + m.name());
+        refresh(c, false);
+    }
+
     /** '다 했어요?' 알림 (소리 없이). 앱에서 미션을 끝낸 뒤 알림을 내려서 바로 답할 수 있게. */
     static void showAsk(Context c, Mission m) {
         ensureChannel(c);

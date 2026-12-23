@@ -144,6 +144,26 @@ public class Mission {
     public boolean ended(long now) { return toDay > 0 && now >= periodEnd(); }
 
     // ---------- 하루 최대 횟수 ----------
+    /** t 가 속한 날에 더 할 게 없나: 하루 최대 횟수를 채웠거나, 모두 '하루 1번'인 체크 항목을 다 했거나. */
+    public boolean dayComplete(long t) { return limitReached(t) || dailyStepsDone(t); }
+
+    /** 체크 항목이 모두 '하루 1번'이고 t 가 속한 날에 다 했나 (새 회차가 와도 할 게 없음). */
+    private boolean dailyStepsDone(long t) {
+        int n = stepList().size();
+        if (n == 0 || dailyKey != day(t)) return false;
+        for (int i = 0; i < n; i++) if (!stepDaily(i) || !stepDone(i, t)) return false;
+        return true;
+    }
+
+    /** 하루에 여러 번 하는 미션인데 오늘 횟수가 남았나 ('오늘 N번 다 했어요'를 보여 줄지). */
+    public boolean canFinishDay(long now) { return maxPerDay > 0 && !isOnce() && doneToday(now) < maxPerDay; }
+
+    /** 오늘 횟수를 한꺼번에 다 채운다 (앱에서 여러 번을 이어서 했을 때). 그날은 더 안 울리고 내일 다시 시작. */
+    public void finishDay(long now) {
+        if (isDue(now)) finishCycle(now);
+        if (maxPerDay > 0) setDoneToday(Math.max(maxPerDay, doneToday(now)), now);
+    }
+
     /** t 가 속한 날의 횟수를 다 채웠나. */
     public boolean limitReached(long t) { return maxPerDay > 0 && doneDay == day(t) && doneCount >= maxPerDay; }
 
@@ -340,11 +360,11 @@ public class Mission {
 
     /** 이번 회차를 통째로 완료 처리 (건너뛰기 / 다 했어요). */
     public void finishCycle(long now) {
-        if (type != AFTER) {
-            Map<Integer, Integer> m = new HashMap<>();
-            for (int i = 0; i < stepList().size(); i++) m.put(i, stepTarget(i));
-            putCounts(m, now);
-        }
+        // 쿨타임은 끝내면 회차가 새로 시작하니 보통 항목은 비워 두고, '하루 1번' 항목은 오늘 한 것으로 남긴다
+        // (안 남기면 횟수를 다 채웠는데도 쿨타임 뒤에 또 울린다)
+        Map<Integer, Integer> m = new HashMap<>();
+        for (int i = 0; i < stepList().size(); i++) if (type != AFTER || stepDaily(i)) m.put(i, stepTarget(i));
+        putCounts(m, now);
         complete(now);
     }
 
@@ -456,8 +476,8 @@ public class Mission {
         for (int guard = 0; guard < 3; guard++) {
             long x = nextAfterRaw(t);
             if (x <= 0 || !inPeriod(x)) return -1;
-            // 그날 횟수를 다 채웠으면 그날은 건너뛰고 다음 날 첫 회차부터
-            if (limitReached(x)) {
+            // 그날 횟수(또는 하루 1번 항목)를 다 채웠으면 그날은 건너뛰고 다음 날 첫 회차부터
+            if (!isOnce() && dayComplete(x)) {
                 t = at(x, 1, 0) - 1;
                 continue;
             }
@@ -602,6 +622,7 @@ public class Mission {
         if (prev <= 0 || prev <= lastDone || !inPeriod(prev)) return false;
         // 지난 회차는 그날 자정까지만 (하루 한 번·놓친 시각이 다음 날까지 남지 않게). 활동 시간이 자정을 넘기면 예외.
         if (!(day(prev) == day(now) || start > end)) return false;
+        if (limitReached(prev)) return false; // 자정을 넘긴 어제 회차: 어제 횟수를 다 채웠으면 0시에 다시 뜨지 않게
         long we = windowEnd(prev);
         return we <= 0 || now < we; // 긴급 미션은 마감이 지나면 놓친 것
     }

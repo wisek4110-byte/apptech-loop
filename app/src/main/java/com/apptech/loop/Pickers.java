@@ -48,7 +48,7 @@ public class Pickers {
                 b.setTextSize(14);
                 b.setPadding(0, 0, 0, 0);
                 b.setOnClickListener(v -> np.setValue(pv));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(c, 48), 1);
                 lp.rightMargin = Ui.dp(c, 4);
                 row.addView(b, lp);
             }

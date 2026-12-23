@@ -2,11 +2,17 @@ name: UI screenshots (emulator)
 
 on:
   workflow_dispatch:
+    inputs:
+      set:
+        description: "비우면 전체, limit 이면 하루 횟수·아이콘 화면만"
+        default: ""
   push:
     branches: [uishots]
 
 jobs:
   shots:
+    env:
+      SHOT_SET: ${{ inputs.set }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

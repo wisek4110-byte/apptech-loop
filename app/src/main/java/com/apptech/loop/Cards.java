@@ -51,7 +51,7 @@ public class Cards {
     /** 마감 줄 글자: 마감 임박이면 붉고 굵게, 아니면 흐리게. */
     static TextView deadlineView(Context c, Mission m, long now, String dl, int size) {
         boolean im = m.imminent(now);
-        return Ui.text(c, dl, size, im, im ? Ui.URGENT : Ui.mute(c));
+        return Ui.text(c, dl, size, im, im ? Ui.urgentInk(c) : Ui.mute(c));
     }
 
     /** "나중에로 미룸 · 10:30 다시 알림". 이번 회차에 미루지 않았거나 다시 앞줄로 돌아왔으면 "". */
@@ -103,10 +103,9 @@ public class Cards {
         String dl = deadlineText(m, now);
         String per = m.periodText(now, dl.isEmpty()); // 남은 시간을 아래 빨간 줄로 보여 주면 여기서는 뺀다
         if (!per.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + per;
-        if (m.maxPerDay > 0) sub += (sub.isEmpty() ? "" : " · ") + "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회";
         String lat = laterText(c, m, now);
         if (!lat.isEmpty()) sub += " · " + lat;
-        if (m.quiet) sub += " · 🔕 조용히";
+        if (m.quiet) sub += " · 조용히";
         tx.addView(Ui.text(c, sub, 13, false, Ui.mute(c)));
         if (!dl.isEmpty()) tx.addView(deadlineView(c, m, now, dl, 14));
         hr.addView(tx, Ui.weight(c, 10));
@@ -115,6 +114,16 @@ public class Cards {
         if (st.size() >= 2) hr.addView(Ui.text(c, (st.size() - left) + "/" + st.size(), 16, true, Ui.ink(c)));
         box.addView(hr);
         if (st.size() >= 2) box.addView(progress(c, st.size() - left, st.size()), Ui.lp(c, -1, Ui.dp(c, 6), 10));
+
+        // 하루 최대 횟수: 오늘 몇 번 했는지 막대로
+        if (m.maxPerDay > 1 && !m.isOnce()) {
+            LinearLayout cr = Ui.row(c);
+            cr.addView(Ui.text(c, "오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회", 13, true, Ui.ink(c)));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, Ui.dp(c, 6), 1f);
+            bp.leftMargin = Ui.dp(c, 10);
+            cr.addView(progress(c, Math.min(m.doneToday(now), m.maxPerDay), m.maxPerDay), bp);
+            box.addView(cr, Ui.lp(c, -1, -2, 10));
+        }
 
         // 체크 항목이 없으면 미션 자체를 체크 한 줄로 (출석처럼 이미 했으면 바로 체크)
         if (st.isEmpty()) {
@@ -147,14 +156,16 @@ public class Cards {
                 Button minus = Ui.button(c, "−", false);
                 minus.setPadding(0, 0, 0, 0);
                 minus.setEnabled(cnt > 0);
+                minus.setContentDescription(m.stepLabel(i) + " 한 번 빼기");
                 minus.setOnClickListener(v -> change(c, m.id, idx, -1, act));
-                cr.addView(minus, new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
+                cr.addView(minus, new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)));
                 Button plus = Ui.gold(c, "+1  " + cnt + "/" + target);
-                plus.setMinHeight(Ui.dp(c, 44));
+                plus.setMinHeight(Ui.dp(c, 48));
                 plus.setTextSize(15);
+                plus.setContentDescription(m.stepLabel(i) + " 한 번 더하기, " + target + "번 중 " + cnt + "번 함");
                 plus.setOnClickListener(v -> change(c, m.id, idx, 1, act));
-                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(Ui.dp(c, 104), Ui.dp(c, 44));
-                pp.leftMargin = Ui.dp(c, 6);
+                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(Ui.dp(c, 104), Ui.dp(c, 48));
+                pp.leftMargin = Ui.dp(c, 8);
                 cr.addView(plus, pp);
                 box.addView(cr, Ui.lp(c, -1, -2, firstRow ? 8 : 4));
             } else {
@@ -175,7 +186,7 @@ public class Cards {
             b.append("  · 눌러서 체크 풀기");
             android.widget.TextView dt = Ui.text(c, b.toString(), 13, false, Ui.mute(c));
             dt.setGravity(Gravity.CENTER_VERTICAL);
-            dt.setMinHeight(Ui.dp(c, 40));
+            dt.setMinHeight(Ui.dp(c, 48));
             dt.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(Ui.dark(c) ? 0x33FFFFFF : 0x22000000),
                     null, Ui.round(c, 0xFFFFFFFF, 0, 8))); // 눌렀을 때 줄 안쪽만 물결
@@ -198,6 +209,17 @@ public class Cards {
         }
         box.addView(br, Ui.lp(c, -1, -2, 12));
 
+        // 앱에서 여러 번을 이어서 했으면 남은 횟수를 한꺼번에 (한 번만 세져서 또 울리지 않게)
+        if (m.canFinishDay(now) && m.maxPerDay - m.doneToday(now) >= 2) {
+            Button all = Ui.button(c, "오늘 " + m.maxPerDay + "번 다 했어요 · 오늘은 그만 알리기", false);
+            all.setTextSize(14);
+            all.setOnClickListener(v -> {
+                Scheduler.finishDay(c, m.id);
+                act.completed(m);
+            });
+            box.addView(all, Ui.lp(c, -1, -2, 8));
+        }
+
         if (act.canLater()) {
             String lh = laterHint(c, m, now);
             Button later = Ui.button(c, (left > 0 && left < st.size() ? "나머지는 나중에 ↓" : "나중에 ↓")
@@ -207,7 +229,7 @@ public class Cards {
             later.setBackground(null);
             later.setGravity(Gravity.CENTER);
             later.setOnClickListener(v -> act.later(m));
-            box.addView(later, Ui.lp(c, -1, Ui.dp(c, 44), 2));
+            box.addView(later, Ui.lp(c, -1, Ui.dp(c, 48), 2));
         }
         return box;
     }

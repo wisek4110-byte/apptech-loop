@@ -75,6 +75,29 @@ taptext() { # 화면에서 $1 글자가 들어간 곳의 가운데를 누른다 
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
 clearanr
+if [ "$SHOT_SET" = limit ]; then # 하루 횟수 · 아이콘 · 빈 화면만 빠르게
+  scrollshots main 5
+  adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 2; shot missions_1
+  adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 2; shot settings_1
+  seedonly m13
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3; clearanr; shot limit_1
+  taptext "오늘 3번 다 했어요"; sleep 2; shot limit_2
+  adb shell dumpsys notification --noredact | grep -c "pkg=$PKG" || true
+  taptext "되돌리기" exact; sleep 2; shot limit_3
+  adb shell am start -W -n $PKG/.EditActivity --es mission_id m13 >/dev/null; sleep 3; shot limit_edit_1
+  adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 22 / 100)) 400; sleep 1; shot limit_edit_2
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  seedonly m19,m13
+  adb shell cmd uimode night yes; sleep 2
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3; shot dark_1
+  adb shell am start -W -n $PKG/.LaunchActivity -a com.apptech.loop.NEXT >/dev/null; sleep 3; shot dark_popup
+  adb shell input keyevent KEYCODE_BACK; adb shell cmd uimode night no; sleep 2
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell cmd statusbar expand-notifications; sleep 2; shot noti; adb shell cmd statusbar collapse; sleep 1
+  adb shell input swipe $CX $((H * 80 / 100)) $CX $((H * 20 / 100)) 200; sleep 3; shot launcher
+  adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
+  emit; exit 0
+fi
 scrollshots main 5
 adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
 scrollshots missions 7

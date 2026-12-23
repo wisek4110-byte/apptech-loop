@@ -116,7 +116,7 @@ public class DragSort {
     public static View handle(android.content.Context c) {
         android.widget.TextView t = Ui.text(c, "≡", 24, true, Ui.mute(c));
         t.setGravity(android.view.Gravity.CENTER);
-        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48)));
+        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)));
         t.setContentDescription("끌어서 순서 바꾸기");
         return t;
     }

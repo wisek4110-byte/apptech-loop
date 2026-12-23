@@ -138,7 +138,7 @@ public class LaunchActivity extends Activity {
             LinearLayout ub = Ui.row(this);
             ub.setBackground(Ui.round(this, 0xE6202326, 0, 12));
             ub.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-            ub.addView(Ui.text(this, "✓ " + justDone + " 완료", 14, false, Color.WHITE), Ui.weight(this, 0));
+            ub.addView(Ui.text(this, Store.undoName(this) != null ? Store.undoText(this) : "✓ " + justDone + " 완료", 14, false, Color.WHITE), Ui.weight(this, 0));
             Button u = Ui.button(this, "되돌리기", false);
             u.setOnClickListener(v -> {
                 Store.undo(this);
@@ -189,7 +189,7 @@ public class LaunchActivity extends Activity {
             if (cur == null) {
                 LinearLayout box = Ui.cardBox(this, glass(Ui.card(this)));
                 if (q.isEmpty()) {
-                    box.addView(Ui.text(this, "지금 할 일은 다 끝났어요 👍", 18, true, Ui.ink(this)));
+                    box.addView(Ui.text(this, "지금 할 일은 다 끝났어요", 18, true, Ui.ink(this)));
                 } else {
                     box.addView(Ui.text(this, "남은 " + q.size() + "개는 나중에 할게요", 18, true, Ui.ink(this)));
                     StringBuilder nb = new StringBuilder();
@@ -241,7 +241,7 @@ public class LaunchActivity extends Activity {
                     close.setBackground(Ui.press(this, Ui.round(this, 0x00000000, 0x66FFFFFF, 12)));
                     close.setTextColor(Color.WHITE);
                     close.setOnClickListener(v -> close());
-                    col.addView(close, Ui.lp(this, -1, Ui.dp(this, 44), 2));
+                    col.addView(close, Ui.lp(this, -1, Ui.dp(this, 48), 2));
                 }
             }
         }

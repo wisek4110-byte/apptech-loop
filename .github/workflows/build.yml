@@ -16,6 +16,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Check daily limits
+        run: |
+          javac -encoding UTF-8 -d /tmp/limit app/src/main/java/com/apptech/loop/{Mission,Alerts}.java .github/uicheck/LimitCheck.java
+          java -Duser.timezone=Asia/Seoul -cp /tmp/limit com.apptech.loop.LimitCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         run: |

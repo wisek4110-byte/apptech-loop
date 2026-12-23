@@ -124,6 +124,20 @@ public class Store {
         return prefs(c).getString("undoName", null);
     }
 
+    /** 되돌리기 줄에 보일 말: "✓ 이름 완료 · 오늘 3/5회". 하루 횟수를 다 채웠으면 더 안 울린다고 알려 준다. */
+    public static String undoText(Context c) {
+        String name = undoName(c);
+        if (name == null) return "";
+        String s = "✓ " + name + " 완료";
+        List<Mission> one = fromJsonArray(prefs(c).getString("undo", "[]"));
+        Mission m = one.isEmpty() ? null : find(load(c), one.get(0).id);
+        long now = System.currentTimeMillis();
+        if (m == null || m.isOnce() || m.type == Mission.DAILY) return s;
+        if (m.limitReached(now)) return s + " · 오늘 " + m.maxPerDay + "번 다 함, 오늘은 더 안 울려요";
+        if (m.dayComplete(now)) return s + " · 오늘은 더 안 울려요";
+        return m.maxPerDay > 0 ? s + " · 오늘 " + m.doneToday(now) + "/" + m.maxPerDay + "회" : s;
+    }
+
     public static boolean undo(Context c) {
         String json = prefs(c).getString("undo", null);
         prefs(c).edit().remove("undo").remove("undoAt").remove("undoName").apply();

@@ -47,7 +47,7 @@ public class EditActivity extends Activity {
     private CheckBox urgentCb, onceCb, quietCb;
     private boolean quietTouched; // 사용자가 '조용히'를 직접 눌렀으면 이름으로 자동으로 바꾸지 않는다
     private Button restartBtn;
-    private TextView onceHint;
+    private TextView onceHint, stepHint;
     private boolean restart;   // 끝낸 '한 번만' 미션을 다시 시작
     private LinearLayout advBox;  // 더 보기 설정 (접어 둠)
     private TextView advSum, advArrow;
@@ -199,6 +199,7 @@ public class EditActivity extends Activity {
             }));
             r.addView(t, Ui.weight(c, 0));
             Button x = Ui.button(c, "✕", false);
+            x.setContentDescription(Mission.hm(vTimes.get(i)) + " 지우기");
             x.setPadding(0, 0, 0, 0);
             x.setOnClickListener(v -> { vTimes.remove(idx); refreshValues(); });
             LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48));
@@ -211,8 +212,27 @@ public class EditActivity extends Activity {
     /** 완료 기준 한 줄: 고른 기준과 체크 항목 수로 실제 동작을 보여 준다. */
     private void refreshDone() {
         if (doneEff == null || doneKind == null || stepsBox == null) return;
+        refreshStepHint();
         int n = collectSteps().isEmpty() ? 0 : collectSteps().split("\n").length;
         doneEff.setText("→ " + Mission.doneEffText(doneKind.getCheckedRadioButtonId() - 200 - 1, n));
+    }
+
+    /** 횟수를 적었지만 '하루'를 안 켠 항목: 회차마다 다시 세서 또 울린다는 걸 미리 알려 준다. */
+    private void refreshStepHint() {
+        if (stepHint == null || onceCb == null) return;
+        String s = "";
+        int t = kind.getCheckedRadioButtonId() - 100;
+        if (t != Mission.DAILY && !(t != Mission.AFTER && onceCb.isChecked())) {
+            for (String ln : collectSteps().split("\n")) {
+                Object[] sp = Mission.splitStep(ln);
+                if ((Integer) sp[1] > 1 && !(Boolean) sp[2]) {
+                    s = "'" + sp[0] + "'은(는) 회차마다 " + sp[1] + "번이라, 다 해도 다음 회차에 또 울려요. 하루에 모두 " + sp[1] + "번이면 '하루'를 켜세요.";
+                    break;
+                }
+            }
+        }
+        stepHint.setText(s);
+        stepHint.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     /** 더 보기 설정: 펼침 상태와, 기본값에서 바꾼 것 한 줄. */
@@ -221,12 +241,10 @@ public class EditActivity extends Activity {
         advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
         advArrow.setText(advOpen ? "▴" : "▾");
         List<String> on = new ArrayList<>();
-        int kt = kind == null ? m.type : kind.getCheckedRadioButtonId() - 100;
-        if (vMax > 0 && kt != Mission.DAILY && !(onceCb != null && onceCb.isChecked())) on.add("하루 " + vMax + "번");
         if (vStart != 7 * 60 || vEnd != 23 * 60 + 59) on.add("활동 " + Mission.hm(vStart) + "~" + Mission.hm(vEnd));
         if (link != null && !link.getText().toString().trim().isEmpty()) on.add("링크");
         if (main != null && main.isChecked()) on.add("메인 앱");
-        advSum.setText(on.isEmpty() ? "하루 최대 횟수 · 활동 시간 · 링크 · 메인 앱"
+        advSum.setText(on.isEmpty() ? "활동 시간 · 링크 · 메인 앱"
                 : "바꾼 것: " + String.join(" · ", on));
         advSum.setTextColor(on.isEmpty() ? Ui.mute(this) : Ui.ink(this));
     }
@@ -265,7 +283,7 @@ public class EditActivity extends Activity {
         cb.setText(text);
         cb.setTextColor(Ui.ink(this));
         cb.setTextSize(15);
-        cb.setMinHeight(Ui.dp(this, 44));
+        cb.setMinHeight(Ui.dp(this, 48));
         cb.setChecked(checked);
         parent.addView(cb, Ui.lp(this, -1, -2, topDp));
         return cb;
@@ -391,7 +409,7 @@ public class EditActivity extends Activity {
             r.setText(names[i]);
             r.setTextColor(Ui.ink(c));
             r.setTextSize(15);
-            r.setMinHeight(Ui.dp(c, 44));
+            r.setMinHeight(Ui.dp(c, 48));
             kind.addView(r);
         }
         kind.check(100 + m.type);
@@ -442,13 +460,28 @@ public class EditActivity extends Activity {
         afterBox.addView(afterBtn, Ui.lp(c, -1, -2, 8));
         when.addView(afterBox, Ui.lp(c, -1, -2, 6));
 
+        // 하루 최대 횟수 (하루 한 번·한 번만 방식에는 필요 없음)
+        maxBox = Ui.col(c);
+        maxBox.addView(sub("하루 최대 횟수", 18));
+        maxBtn = valueBtn();
+        maxBtn.setOnClickListener(v -> Pickers.number(c, "하루 최대 몇 번", 0, 99, vMax, "번", "제한 없음",
+                new int[]{0, 1, 2, 3, 5, 10}, nv -> { vMax = nv; refreshValues(); }));
+        maxBox.addView(maxBtn, Ui.lp(c, -1, -2, 6));
+        todayBtn = valueBtn();
+        todayBtn.setTextSize(14);
+        todayBtn.setOnClickListener(v -> Pickers.number(c, "오늘 몇 번 했나요 (앱 밖에서 한 것까지)", 0, Math.max(99, vToday), vToday, "번", null,
+                null, nv -> { vToday = nv; todayEdited = true; refreshValues(); }));
+        maxBox.addView(todayBtn, Ui.lp(c, -1, -2, 6));
+        maxBox.addView(hint("그 횟수만큼 끝내면 그날은 더 안 울리고, 내일 처음부터 다시 시작해요."), Ui.lp(c, -1, -2, 4));
+        when.addView(maxBox);
+
         when.addView(sub("안 했으면 다시 알림", 18));
         nagBtn = valueBtn();
         nagBtn.setOnClickListener(v -> Pickers.number(c, "몇 분마다 다시 알릴까요 (최대 " + Mission.NAG_MAX + "번)", 0, 720, vNag, "분", "끔",
                 new int[]{0, 20, 30, 60, 180}, nv -> { vNag = nv; refreshValues(); }));
         when.addView(nagBtn, Ui.lp(c, -1, -2, 6));
         when.addView(hint("안 했으면 이 간격으로 최대 " + Mission.NAG_MAX + "번까지 다시 울리고, 그다음엔 목록에만 남아요. '나중에'로 미루면 그때부터 다시 세요."), Ui.lp(c, -1, -2, 4));
-        quietCb = option(when, "🔕 조용히 — 소리 없이 목록에만 (출석·만보기)", m.quiet, 8);
+        quietCb = option(when, "조용히 — 소리 없이 목록에만 (출석·만보기)", m.quiet, 8);
         quietCb.setOnClickListener(v -> quietTouched = true);
         quietCb.setOnCheckedChangeListener((v, on) -> refreshValues());
         when.addView(hint("아무 때나 하면 되는 출석·만보기용. 시각이 돼도 울리지 않고 할 일 목록에만 떠요. 마감 임박 알림은 울려요."), Ui.lp(c, -1, -2, 0));
@@ -528,10 +561,12 @@ public class EditActivity extends Activity {
 
         // ---- 체크리스트 ----
         LinearLayout ck = card(root, "체크리스트 (선택)");
-        ck.addView(hint("첫 화면에서 하나씩 체크해요. 숫자 = 몇 번 (예: 복권 3), '하루' = 그날 한 번이면 끝 (출석 등). ≡로 순서 바꾸기"),
+        ck.addView(hint("첫 화면에서 하나씩 체크해요. 숫자 = 한 회차에 몇 번 (예: 복권 3), '하루' = 하루에 그만큼만 하면 끝 (출석 등). ≡로 순서 바꾸기"),
                 Ui.lp(c, -1, -2, 4));
         stepsBox = Ui.col(c);
         ck.addView(stepsBox, Ui.lp(c, -1, -2, 2));
+        stepHint = Ui.text(c, "", 13, true, Ui.urgentInk(c));
+        ck.addView(stepHint, Ui.lp(c, -1, -2, 8));
         for (String ln : m.stepList()) {
             Object[] sp = Mission.splitStep(ln);
             addStepRow((String) sp[0], (Integer) sp[1], (Boolean) sp[2], false);
@@ -556,7 +591,7 @@ public class EditActivity extends Activity {
             r.setText(dn[i]);
             r.setTextColor(Ui.ink(c));
             r.setTextSize(15);
-            r.setMinHeight(Ui.dp(c, 44));
+            r.setMinHeight(Ui.dp(c, 48));
             doneKind.addView(r);
         }
         doneKind.check(200 + m.doneMode + 1);
@@ -585,20 +620,6 @@ public class EditActivity extends Activity {
             advOpen = !advOpen;
             refreshValues();
         });
-
-        // 하루 최대 횟수 (하루 한 번·한 번만 방식에는 필요 없음)
-        maxBox = card(advBox, "하루 최대 횟수");
-        maxBox.addView(hint("그 횟수만큼 끝내면 그날은 더 안 울리고, 내일 처음부터 다시 시작해요."), Ui.lp(c, -1, -2, 4));
-        maxBtn = valueBtn();
-        maxBtn.setOnClickListener(v -> Pickers.number(c, "하루 최대 몇 번", 0, 99, vMax, "번", "제한 없음",
-                new int[]{0, 1, 2, 3, 5, 10}, nv -> { vMax = nv; refreshValues(); }));
-        maxBox.addView(maxBtn, Ui.lp(c, -1, -2, 8));
-        todayBtn = valueBtn();
-        todayBtn.setTextSize(14);
-        todayBtn.setOnClickListener(v -> Pickers.number(c, "오늘 몇 번 했나요 (앱 밖에서 한 것까지)", 0, Math.max(99, vToday), vToday, "번", null,
-                null, nv -> { vToday = nv; todayEdited = true; refreshValues(); }));
-        maxBox.addView(todayBtn, Ui.lp(c, -1, -2, 6));
-
 
         LinearLayout ac = card(advBox, "활동 시간");
         ac.addView(hint("정각·쿨타임 알림과 '다시 알림'은 이 시간 안에서만 울려요."), Ui.lp(c, -1, -2, 4));
@@ -634,7 +655,7 @@ public class EditActivity extends Activity {
             });
             root.addView(dup, Ui.lp(c, -1, -2, 28));
             Button del = Ui.button(c, "이 미션 삭제", false);
-            del.setTextColor(Ui.URGENT);
+            del.setTextColor(Ui.urgentInk(c));
             del.setOnClickListener(v -> new AlertDialog.Builder(c).setMessage("이 미션을 지울까요?")
                     .setPositiveButton("삭제", (d, w) -> {
                         List<Mission> l = Store.load(c);
@@ -670,26 +691,32 @@ public class EditActivity extends Activity {
         day.setTag(daily);
         day.setPadding(0, 0, 0, 0);
         day.setTextSize(13);
+        day.setContentDescription(daily ? "하루에 그만큼만, 켜짐" : "하루에 그만큼만, 꺼짐");
         day.setOnClickListener(v -> {
             boolean on = !(Boolean) day.getTag();
             day.setTag(on);
             day.setTextColor(on ? Ui.bg(c) : Ui.ink(c));
             day.setBackground(Ui.round(c, on ? Ui.ink(c) : Ui.card(c), on ? 0 : Ui.line(c), 12));
+            day.setContentDescription(on ? "하루에 그만큼만, 켜짐" : "하루에 그만큼만, 꺼짐");
+            refreshDone();
         });
         LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48));
         yp.leftMargin = Ui.dp(c, 6);
         r.addView(day, yp);
         Button del = Ui.button(c, "✕", false);
+        del.setContentDescription("항목 지우기");
         del.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 48));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48));
         dp.leftMargin = Ui.dp(c, 6);
         r.addView(del, dp);
         del.setOnClickListener(v -> { stepsBox.removeView(r); refreshDone(); });
-        name.addTextChangedListener(new android.text.TextWatcher() {
+        android.text.TextWatcher tw = new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int n) { }
             public void onTextChanged(CharSequence s, int a, int b, int n) { }
             public void afterTextChanged(android.text.Editable e) { refreshDone(); }
-        });
+        };
+        name.addTextChangedListener(tw);
+        cnt.addTextChangedListener(tw);
         r.setTag(new Object[]{name, cnt, day});
         r.setBackgroundColor(Ui.bg(c));
         stepsBox.addView(r, Ui.lp(c, -1, -2, 6));

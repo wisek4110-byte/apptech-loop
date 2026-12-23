@@ -29,7 +29,7 @@ import java.util.List;
 
 /** 레이아웃 XML 없이 코드로 화면을 그리는 작은 도우미들. */
 public class Ui {
-    public static final int GOLD = 0xFFF2B705;
+    public static final int GOLD = 0xFFFFD20E; // 아이콘의 노란 동전 색
 
     public static boolean dark(Context c) {
         return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -43,6 +43,8 @@ public class Ui {
     public static int goldBg(Context c) { return dark(c) ? 0xFF2E2810 : 0xFFFFF4D1; }
     /** 긴급 미션 카드 색 (주황빛 붉은색). */
     public static final int URGENT = 0xFFD9480F;
+    /** 긴급 색 글자: 흰 바탕·붉은 바탕 어디서나 읽히게 (대비 4.5:1 이상). */
+    public static int urgentInk(Context c) { return dark(c) ? 0xFFFF9A6B : 0xFFB23A08; }
     public static int urgentBg(Context c) { return dark(c) ? 0xFF3A1D14 : 0xFFFFE4D6; }
 
     /** 눌렀을 때 물결이 퍼지는 배경. */
@@ -136,6 +138,35 @@ public class Ui {
         int p = dp(c, 12);
         e.setPadding(p, p, p, p);
         return e;
+    }
+
+    /** 한 색 벡터 아이콘. 옆에 글자가 있는 장식용이라 화면 읽기에서는 건너뛴다. */
+    public static ImageView glyph(Context c, int res, int color) {
+        ImageView v = new ImageView(c);
+        v.setImageResource(res);
+        v.setColorFilter(color);
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+
+    /** 버튼 글자 앞에 벡터 아이콘을 붙인다. */
+    public static void lead(Button b, int res, int sizeDp) {
+        Context c = b.getContext();
+        Drawable d = c.getDrawable(res).mutate();
+        d.setTint(b.getCurrentTextColor());
+        d.setBounds(0, 0, dp(c, sizeDp), dp(c, sizeDp));
+        b.setCompoundDrawablesRelative(d, null, null, null);
+        b.setCompoundDrawablePadding(dp(c, 6));
+    }
+
+    /** 고양이 그림 (빈 화면용). */
+    public static ImageView cat(Context c) {
+        ImageView v = new ImageView(c);
+        v.setImageResource(R.drawable.cat);
+        v.setAdjustViewBounds(true);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
     }
 
     public static LinearLayout.LayoutParams lp(Context c, int w, int h, float topDp) {
