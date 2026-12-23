@@ -140,15 +140,14 @@ PY
   read MX MY < <(wheels | sed -n 2p); twice $MX $MY
   adb shell input text 99; sleep 1; has "오후 6:09" "59 넘는 분은 막음 (9까지만)"
   taptext "취소" exact; sleep 2; has "18:45부터" "취소하면 그대로"
-  adb shell cmd uimode night yes; sleep 3
-  adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 2
+  adb shell am force-stop $PKG; adb shell cmd uimode night yes; sleep 3 # 새로 열어야 편집 화면이 뜬다
   adb shell am start -W -n $PKG/.EditActivity --es mission_id m18 >/dev/null; sleep 3
   taptext "00:01부터"; sleep 2; shot time_dark
   dumpui; read HX HY < <(wheels | sed -n 1p); twice $HX $HY; shot time_dark_edit
   adb shell am force-stop $PKG; adb shell cmd uimode night no; sleep 2
   adb shell am start -W -n $PKG/.EditActivity --es mission_id m18 >/dev/null; sleep 3
   adb shell input swipe $CX $((H * 70 / 100)) $CX $((H * 45 / 100)) 400; sleep 1
-  taptext "다시 알림 끔"; sleep 2; dumpui; read NX NY < <(wheels | sed -n 1p); twice $NX $NY
+  taptext "다시 알림 끔" exact; sleep 2; dumpui; read NX NY < <(wheels | sed -n 1p); twice $NX $NY
   adb shell input text 45; sleep 1; shot number_1
   taptext "확인" exact; sleep 2; has "45분마다 다시 알림" "숫자 휠 반영"
   adb logcat -d | grep -A30 "FATAL EXCEPTION" && FAIL=1 || echo "FATAL 없음"
