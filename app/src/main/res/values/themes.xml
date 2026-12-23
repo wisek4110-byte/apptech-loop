@@ -1,3 +1,7 @@
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <!-- 밝은 화면: 상태 막대·아래 막대의 시계와 아이콘을 어둡게 (흰 바탕에 흰 글자로 안 보이지 않게) -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

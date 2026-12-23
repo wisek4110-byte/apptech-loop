@@ -241,7 +241,7 @@ public class LaunchActivity extends Activity {
                     close.setBackground(Ui.press(this, Ui.round(this, 0x00000000, 0x66FFFFFF, 12)));
                     close.setTextColor(Color.WHITE);
                     close.setOnClickListener(v -> close());
-                    col.addView(close, Ui.lp(this, -1, Ui.dp(this, 48), 2));
+                    col.addView(close, Ui.lp(this, -1, Ui.dp(this, 48), 8));
                 }
             }
         }

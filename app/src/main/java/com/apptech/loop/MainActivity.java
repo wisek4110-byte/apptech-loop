@@ -464,11 +464,12 @@ public class MainActivity extends Activity {
             String how = warn ? " · 마감 임박 알림" : again ? " · 미룬 것 다시"
                     : m.quiet ? " · 소리 없이" : qa > 0 ? " · 조용한 시간 끝 " + clock(qa) + "에 알림" : "";
             LinearLayout r = Ui.row(c);
-            r.setMinimumHeight(Ui.dp(c, 48));
+            r.setMinimumHeight(Ui.dp(c, 56));
             LinearLayout tc = Ui.col(c);
             tc.addView(Ui.text(c, clock(at), 16, true, pre ? Ui.mute(c) : Ui.ink(c)));
             tc.addView(Ui.text(c, untilText(at - now), 12, false, Ui.mute(c)));
             tc.setMinimumWidth(Ui.dp(c, 76));
+            tc.setPadding(0, 0, Ui.dp(c, 8), 0);
             r.addView(tc);
             r.addView(Ui.iconView(c, m.pkg, 24));
             TextView nm = Ui.text(c, (warn ? "⏰ " : "") + m.name() + how, 14, false,
