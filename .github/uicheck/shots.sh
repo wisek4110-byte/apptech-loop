@@ -98,6 +98,62 @@ if [ "$SHOT_SET" = limit ]; then # 하루 횟수 · 아이콘 · 빈 화면만 �
   adb logcat -d | grep -A30 "FATAL EXCEPTION" || echo "FATAL 없음"
   emit; exit 0
 fi
+if [ "$SHOT_SET" = time ]; then # 시각·숫자 휠: 돌리기 · 두 번 눌러 입력 · 반영되는지 / 할 일이 없을 때 그림
+  FAIL=0
+  adb shell settings put secure show_ime_with_hard_keyboard 1
+  wheels() { python3 - <<'PY'
+import re
+x = open("/tmp/ui.xml", encoding="utf-8").read()
+for m in re.finditer(r'<node [^>]*class="android.widget.NumberPicker"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
+    a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)
+PY
+  }
+  has() { dumpui; if grep -qF "$1" /tmp/ui.xml; then echo "ok   $2: $1"; else echo "FAIL $2: '$1' 없음"; FAIL=1; fi; }
+  ime() { adb shell dumpsys input_method | grep -q "mInputShown=true"; }
+  twice() { # 두 번 누르기 (에뮬레이터가 느리면 간격이 벌어지므로 몇 번 다시)
+    for t in 1 2 3 4 5 6; do
+      adb shell "input tap $1 $2 & sleep 0.12; input tap $1 $2; wait"; sleep 2
+      ime && { echo "ok   두 번 눌러 입력 열림 ($t번째)"; return; }
+    done
+    echo "FAIL 두 번 눌러도 입력이 안 열림"; FAIL=1
+  }
+  seedonly m12
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3; clearanr; shot empty_light
+  adb shell cmd uimode night yes; sleep 3; shot empty_dark; adb shell cmd uimode night no; sleep 2
+  seedonly m18 # 하루 한 번 00:01
+  adb shell am start -W -n $PKG/.EditActivity --es mission_id m18 >/dev/null; sleep 3; clearanr
+  taptext "00:01부터"; sleep 2; shot time_1
+  has "오전 12:01" "처음 값"
+  read HX HY < <(wheels | sed -n 1p); read MX MY < <(wheels | sed -n 2p); echo "휠: 시 $HX,$HY 분 $MX,$MY"
+  adb shell input tap $HX $HY; sleep 1
+  if ime; then echo "FAIL 한 번 눌렀는데 키보드가 나옴"; FAIL=1; else echo "ok   한 번 누르면 키보드 안 나옴"; fi
+  adb shell input swipe $HX $HY $HX $((HY - 300)) 600; sleep 2; shot time_2
+  dumpui; echo "돌린 뒤: $(grep -oE '오(전|후) [0-9]+:[0-9]+' /tmp/ui.xml | head -1)"
+  grep -q "오전 12:01" /tmp/ui.xml && { echo "FAIL 돌려도 안 바뀜"; FAIL=1; }
+  twice $HX $HY; shot time_3
+  adb shell input text 18; sleep 2; shot time_4  # 시 18 → 분으로 넘어감
+  adb shell input text 45; sleep 1; shot time_5
+  has "오후 6:45" "입력한 시각"
+  taptext "확인" exact; sleep 2
+  has "18:45부터" "편집 화면에 반영"; shot time_6
+  taptext "18:45부터"; sleep 2; dumpui
+  read MX MY < <(wheels | sed -n 2p); twice $MX $MY
+  adb shell input text 99; sleep 1; has "오후 6:09" "59 넘는 분은 막음 (9까지만)"
+  taptext "취소" exact; sleep 2; has "18:45부터" "취소하면 그대로"
+  adb shell cmd uimode night yes; sleep 3
+  adb shell am start -W -n $PKG/.MainActivity --ei tab 2 >/dev/null; sleep 2
+  adb shell am start -W -n $PKG/.EditActivity --es mission_id m18 >/dev/null; sleep 3
+  taptext "00:01부터"; sleep 2; shot time_dark
+  dumpui; read HX HY < <(wheels | sed -n 1p); twice $HX $HY; shot time_dark_edit
+  adb shell am force-stop $PKG; adb shell cmd uimode night no; sleep 2
+  adb shell am start -W -n $PKG/.EditActivity --es mission_id m18 >/dev/null; sleep 3
+  adb shell input swipe $CX $((H * 70 / 100)) $CX $((H * 45 / 100)) 400; sleep 1
+  taptext "다시 알림 끔"; sleep 2; dumpui; read NX NY < <(wheels | sed -n 1p); twice $NX $NY
+  adb shell input text 45; sleep 1; shot number_1
+  taptext "확인" exact; sleep 2; has "45분마다 다시 알림" "숫자 휠 반영"
+  adb logcat -d | grep -A30 "FATAL EXCEPTION" && FAIL=1 || echo "FATAL 없음"
+  emit; exit $FAIL
+fi
 scrollshots main 5
 adb shell am start -W -n $PKG/.MainActivity --ei tab 1 >/dev/null; sleep 3
 scrollshots missions 7

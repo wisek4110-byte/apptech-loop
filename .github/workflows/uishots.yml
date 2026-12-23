@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       set:
-        description: "비우면 전체, limit 이면 하루 횟수·아이콘 화면만"
+        description: "비우면 전체, limit 이면 하루 횟수·아이콘 화면만, time 이면 시각 고르기만"
         default: ""
   push:
     branches: [uishots]
